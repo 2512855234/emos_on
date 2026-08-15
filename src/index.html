@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#f1f5f9">
+  <meta name="color-scheme" content="light">
+  <title>EMOS · 工具</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- 图标 sprite（由 scripts/build-icons.mjs 生成，更新后需同步替换此处） -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-house" viewBox="0 0 576 512"><path d="M575.8 255.5c0 18-15 32.1-32 32.1h-32l.7 160.2c0 2.7-.2 5.4-.5 8.1V472c0 22.1-17.9 40-40 40H456c-1.1 0-2.2 0-3.3-.1c-1.4 .1-2.8 .1-4.2 .1H416 392c-22.1 0-40-17.9-40-40V448 384c0-17.7-14.3-32-32-32H256c-17.7 0-32 14.3-32 32v64 24c0 22.1-17.9 40-40 40H160 128.1c-1.5 0-3-.1-4.5-.2c-1.2 .1-2.4 .2-3.6 .2H104c-22.1 0-40-17.9-40-40V360c0-.9 0-1.9 .1-2.8V287.6H32c-18 0-32-14-32-32.1c0-9 3-17 10-24L266.4 8c7-7 15-8 22-8s15 2 21 7L564.8 231.5c8 7 12 15 11 24z"/></symbol>
+    <symbol id="i-film" viewBox="0 0 512 512"><path d="M0 96C0 60.7 28.7 32 64 32H448c35.3 0 64 28.7 64 64V416c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V96zM48 368v32c0 8.8 7.2 16 16 16H96c8.8 0 16-7.2 16-16V368c0-8.8-7.2-16-16-16H64c-8.8 0-16 7.2-16 16zm368-16c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V368c0-8.8-7.2-16-16-16H416zM48 240v32c0 8.8 7.2 16 16 16H96c8.8 0 16-7.2 16-16V240c0-8.8-7.2-16-16-16H64c-8.8 0-16 7.2-16 16zm368-16c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V240c0-8.8-7.2-16-16-16H416zM48 112v32c0 8.8 7.2 16 16 16H96c8.8 0 16-7.2 16-16V112c0-8.8-7.2-16-16-16H64c-8.8 0-16 7.2-16 16zM416 96c-8.8 0-16 7.2-16 16v32c0 8.8 7.2 16 16 16h32c8.8 0 16-7.2 16-16V112c0-8.8-7.2-16-16-16H416zM160 128v64c0 17.7 14.3 32 32 32H320c17.7 0 32-14.3 32-32V128c0-17.7-14.3-32-32-32H192c-17.7 0-32 14.3-32 32zm32 160c-17.7 0-32 14.3-32 32v64c0 17.7 14.3 32 32 32H320c17.7 0 32-14.3 32-32V320c0-17.7-14.3-32-32-32H192z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 512 512"><path d="M40 48C26.7 48 16 58.7 16 72v48c0 13.3 10.7 24 24 24H88c13.3 0 24-10.7 24-24V72c0-13.3-10.7-24-24-24H40zM192 64c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zm0 160c-17.7 0-32 14.3-32 32s14.3 32 32 32H480c17.7 0 32-14.3 32-32s-14.3-32-32-32H192zM16 232v48c0 13.3 10.7 24 24 24H88c13.3 0 24-10.7 24-24V232c0-13.3-10.7-24-24-24H40c-13.3 0-24 10.7-24 24zM40 368c-13.3 0-24 10.7-24 24v48c0 13.3 10.7 24 24 24H88c13.3 0 24-10.7 24-24V392c0-13.3-10.7-24-24-24H40z"/></symbol>
+    <symbol id="i-cloud-arrow-up" viewBox="0 0 640 512"><path d="M144 480C64.5 480 0 415.5 0 336c0-62.8 40.2-116.2 96.2-135.9c-.1-2.7-.2-5.4-.2-8.1c0-88.4 71.6-160 160-160c59.3 0 111 32.2 138.7 80.2C409.9 102 428.3 96 448 96c53 0 96 43 96 96c0 12.2-2.3 23.8-6.4 34.6C596 238.4 640 290.1 640 352c0 70.7-57.3 128-128 128H144zm79-217c-9.4 9.4-9.4 24.6 0 33.9s24.6 9.4 33.9 0l39-39V392c0 13.3 10.7 24 24 24s24-10.7 24-24V257.9l39 39c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-80-80c-9.4-9.4-24.6-9.4-33.9 0l-80 80z"/></symbol>
+    <symbol id="i-cloud-arrow-down" viewBox="0 0 640 512"><path d="M144 480C64.5 480 0 415.5 0 336c0-62.8 40.2-116.2 96.2-135.9c-.1-2.7-.2-5.4-.2-8.1c0-88.4 71.6-160 160-160c59.3 0 111 32.2 138.7 80.2C409.9 102 428.3 96 448 96c53 0 96 43 96 96c0 12.2-2.3 23.8-6.4 34.6C596 238.4 640 290.1 640 352c0 70.7-57.3 128-128 128H144zm79-167l80 80c9.4 9.4 24.6 9.4 33.9 0l80-80c9.4-9.4 9.4-24.6 0-33.9s-24.6-9.4-33.9 0l-39 39V184c0-13.3-10.7-24-24-24s-24 10.7-24 24V318.1l-39-39c-9.4-9.4-24.6-9.4-33.9 0s-9.4 24.6 0 33.9z"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 448 512"><path d="M8 256a56 56 0 1 1 112 0A56 56 0 1 1 8 256zm160 0a56 56 0 1 1 112 0 56 56 0 1 1 -112 0zm216-56a56 56 0 1 1 0 112 56 56 0 1 1 0-112z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 448 512"><path d="M224 256A128 128 0 1 0 224 0a128 128 0 1 0 0 256zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512H418.3c16.4 0 29.7-13.3 29.7-29.7C448 383.8 368.2 304 269.7 304H178.3z"/></symbol>
+    <symbol id="i-user-group" viewBox="0 0 640 512"><path d="M96 128a128 128 0 1 1 256 0A128 128 0 1 1 96 128zM0 482.3C0 383.8 79.8 304 178.3 304h91.4C368.2 304 448 383.8 448 482.3c0 16.4-13.3 29.7-29.7 29.7H29.7C13.3 512 0 498.7 0 482.3zM609.3 512H471.4c5.4-9.4 8.6-20.3 8.6-32v-8c0-60.7-27.1-115.2-69.8-151.8c2.4-.1 4.7-.2 7.1-.2h61.4C567.8 320 640 392.2 640 481.3c0 17-13.8 30.7-30.7 30.7zM432 256c-31 0-59-12.6-79.3-32.9C372.4 196.5 384 163.6 384 128c0-26.8-6.6-52.1-18.3-74.3C384.3 40.1 407.2 32 432 32c61.9 0 112 50.1 112 112s-50.1 112-112 112z"/></symbol>
+    <symbol id="i-id-card" viewBox="0 0 576 512"><path d="M0 96l576 0c0-35.3-28.7-64-64-64H64C28.7 32 0 60.7 0 96zm0 32V416c0 35.3 28.7 64 64 64H512c35.3 0 64-28.7 64-64V128H0zM64 405.3c0-29.5 23.9-53.3 53.3-53.3H234.7c29.5 0 53.3 23.9 53.3 53.3c0 5.9-4.8 10.7-10.7 10.7H74.7c-5.9 0-10.7-4.8-10.7-10.7zM176 192a64 64 0 1 1 0 128 64 64 0 1 1 0-128zm176 16c0-8.8 7.2-16 16-16H496c8.8 0 16 7.2 16 16s-7.2 16-16 16H368c-8.8 0-16-7.2-16-16zm0 64c0-8.8 7.2-16 16-16H496c8.8 0 16 7.2 16 16s-7.2 16-16 16H368c-8.8 0-16-7.2-16-16zm0 64c0-8.8 7.2-16 16-16H496c8.8 0 16 7.2 16 16s-7.2 16-16 16H368c-8.8 0-16-7.2-16-16z"/></symbol>
+    <symbol id="i-key" viewBox="0 0 512 512"><path d="M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24V448h40c13.3 0 24-10.7 24-24V384h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 96a40 40 0 1 1 0 80 40 40 0 1 1 0-80z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 448 512"><path d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></symbol>
+    <symbol id="i-database" viewBox="0 0 448 512"><path d="M448 80v48c0 44.2-100.3 80-224 80S0 172.2 0 128V80C0 35.8 100.3 0 224 0S448 35.8 448 80zM393.2 214.7c20.8-7.4 39.9-16.9 54.8-28.6V288c0 44.2-100.3 80-224 80S0 332.2 0 288V186.1c14.9 11.8 34 21.2 54.8 28.6C99.7 230.7 159.5 240 224 240s124.3-9.3 169.2-25.3zM0 346.1c14.9 11.8 34 21.2 54.8 28.6C99.7 390.7 159.5 400 224 400s124.3-9.3 169.2-25.3c20.8-7.4 39.9-16.9 54.8-28.6V432c0 44.2-100.3 80-224 80S0 476.2 0 432V346.1z"/></symbol>
+    <symbol id="i-carrot" viewBox="0 0 512 512"><path d="M346.7 6C337.6 17 320 42.3 320 72c0 40 15.3 55.3 40 80s40 40 80 40c29.7 0 55-17.6 66-26.7c4-3.3 6-8.2 6-13.3s-2-10-6-13.2c-11.4-9.1-38.3-26.8-74-26.8c-32 0-40 8-40 8s8-8 8-40c0-35.7-17.7-62.6-26.8-74C370 2 365.1 0 360 0s-10 2-13.3 6zM244.6 136c-40 0-77.1 18.1-101.7 48.2l60.5 60.5c6.2 6.2 6.2 16.4 0 22.6s-16.4 6.2-22.6 0l-55.3-55.3 0 .1L2.2 477.9C-2 487-.1 497.8 7 505s17.9 9 27.1 4.8l134.7-62.4-52.1-52.1c-6.2-6.2-6.2-16.4 0-22.6s16.4-6.2 22.6 0L199.7 433l100.2-46.4c46.4-21.5 76.2-68 76.2-119.2C376 194.8 317.2 136 244.6 136z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 512 512"><path d="M47.6 300.4L228.3 469.1c7.5 7 17.4 10.9 27.7 10.9s20.2-3.9 27.7-10.9L464.4 300.4c30.4-28.3 47.6-68 47.6-109.5v-5.8c0-69.9-50.5-129.5-119.4-141C347 36.5 300.6 51.4 268 84L256 96 244 84c-32.6-32.6-79-47.5-124.6-39.9C50.5 55.6 0 115.2 0 185.1v5.8c0 41.5 17.2 81.2 47.6 109.5z"/></symbol>
+    <symbol id="i-network-wired" viewBox="0 0 640 512"><path d="M256 64H384v64H256V64zM240 0c-26.5 0-48 21.5-48 48v96c0 26.5 21.5 48 48 48h48v32H32c-17.7 0-32 14.3-32 32s14.3 32 32 32h96v32H80c-26.5 0-48 21.5-48 48v96c0 26.5 21.5 48 48 48H240c26.5 0 48-21.5 48-48V368c0-26.5-21.5-48-48-48H192V288H448v32H400c-26.5 0-48 21.5-48 48v96c0 26.5 21.5 48 48 48H560c26.5 0 48-21.5 48-48V368c0-26.5-21.5-48-48-48H512V288h96c17.7 0 32-14.3 32-32s-14.3-32-32-32H352V192h48c26.5 0 48-21.5 48-48V48c0-26.5-21.5-48-48-48H240zM96 448V384H224v64H96zm320-64H544v64H416V384z"/></symbol>
+    <symbol id="i-right-to-bracket" viewBox="0 0 512 512"><path d="M217.9 105.9L340.7 228.7c7.2 7.2 11.3 17.1 11.3 27.3s-4.1 20.1-11.3 27.3L217.9 406.1c-6.4 6.4-15 9.9-24 9.9c-18.7 0-33.9-15.2-33.9-33.9l0-62.1L32 320c-17.7 0-32-14.3-32-32l0-64c0-17.7 14.3-32 32-32l128 0 0-62.1c0-18.7 15.2-33.9 33.9-33.9c9 0 17.6 3.6 24 9.9zM352 416l64 0c17.7 0 32-14.3 32-32l0-256c0-17.7-14.3-32-32-32l-64 0c-17.7 0-32-14.3-32-32s14.3-32 32-32l64 0c53 0 96 43 96 96l0 256c0 53-43 96-96 96l-64 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></symbol>
+    <symbol id="i-right-from-bracket" viewBox="0 0 512 512"><path d="M377.9 105.9L500.7 228.7c7.2 7.2 11.3 17.1 11.3 27.3s-4.1 20.1-11.3 27.3L377.9 406.1c-6.4 6.4-15 9.9-24 9.9c-18.7 0-33.9-15.2-33.9-33.9l0-62.1-128 0c-17.7 0-32-14.3-32-32l0-64c0-17.7 14.3-32 32-32l128 0 0-62.1c0-18.7 15.2-33.9 33.9-33.9c9 0 17.6 3.6 24 9.9zM160 96L96 96c-17.7 0-32 14.3-32 32l0 256c0 17.7 14.3 32 32 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-53 0-96-43-96-96L0 128C0 75 43 32 96 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32z"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 512 512"><path d="M142.9 142.9c62.2-62.2 162.7-62.5 225.3-1L327 183c-6.9 6.9-8.9 17.2-5.2 26.2s12.5 14.8 22.2 14.8H463.5c0 0 0 0 0 0H472c13.3 0 24-10.7 24-24V72c0-9.7-5.8-18.5-14.8-22.2s-19.3-1.7-26.2 5.2L413.4 96.6c-87.6-86.5-228.7-86.2-315.8 1C73.2 122 55.6 150.7 44.8 181.4c-5.9 16.7 2.9 34.9 19.5 40.8s34.9-2.9 40.8-19.5c7.7-21.8 20.2-42.3 37.8-59.8zM16 312v7.6 .7V440c0 9.7 5.8 18.5 14.8 22.2s19.3 1.7 26.2-5.2l41.6-41.6c87.6 86.5 228.7 86.2 315.8-1c24.4-24.4 42.1-53.1 52.9-83.7c5.9-16.7-2.9-34.9-19.5-40.8s-34.9 2.9-40.8 19.5c-7.7 21.8-20.2 42.3-37.8 59.8c-62.2 62.2-162.7 62.5-225.3 1L185 329c6.9-6.9 8.9-17.2 5.2-26.2s-12.5-14.8-22.2-14.8H48.4h-.7H40c-13.3 0-24 10.7-24 24z"/></symbol>
+    <symbol id="i-rotate-right" viewBox="0 0 512 512"><path d="M463.5 224H472c13.3 0 24-10.7 24-24V72c0-9.7-5.8-18.5-14.8-22.2s-19.3-1.7-26.2 5.2L413.4 96.6c-87.6-86.5-228.7-86.2-315.8 1c-87.5 87.5-87.5 229.3 0 316.8s229.3 87.5 316.8 0c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0c-62.5 62.5-163.8 62.5-226.3 0s-62.5-163.8 0-226.3c62.2-62.2 162.7-62.5 225.3-1L327 183c-6.9 6.9-8.9 17.2-5.2 26.2s12.5 14.8 22.2 14.8H463.5z"/></symbol>
+    <symbol id="i-magnifying-glass" viewBox="0 0 512 512"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 320 512"><path d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 320 512"><path d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256 73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 512 512"><path d="M233.4 105.4c12.5-12.5 32.8-12.5 45.3 0l192 192c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L256 173.3 86.6 342.6c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3l192-192z"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 512 512"><path d="M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 448 512"><path d="M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.2 288 416 288c17.7 0 32-14.3 32-32s-14.3-32-32-32l-306.7 0L214.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></symbol>
+    <symbol id="i-arrow-up-from-bracket" viewBox="0 0 448 512"><path d="M246.6 9.4c-12.5-12.5-32.8-12.5-45.3 0l-128 128c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 109.3V320c0 17.7 14.3 32 32 32s32-14.3 32-32V109.3l73.4 73.4c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3l-128-128zM64 352c0-17.7-14.3-32-32-32s-32 14.3-32 32v64c0 53 43 96 96 96H352c53 0 96-43 96-96V352c0-17.7-14.3-32-32-32s-32 14.3-32 32v64c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V352z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 512 512"><path d="M288 32c0-17.7-14.3-32-32-32s-32 14.3-32 32V274.7l-73.4-73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l128 128c12.5 12.5 32.8 12.5 45.3 0l128-128c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L288 274.7V32zM64 352c-35.3 0-64 28.7-64 64v32c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V416c0-35.3-28.7-64-64-64H346.5l-45.3 45.3c-25 25-65.5 25-90.5 0L165.5 352H64zm368 56a24 24 0 1 1 0 48 24 24 0 1 1 0-48z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 384 512"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 320 512"><path d="M48 64C21.5 64 0 85.5 0 112V400c0 26.5 21.5 48 48 48H80c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48H48zm192 0c-26.5 0-48 21.5-48 48V400c0 26.5 21.5 48 48 48h32c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48H240z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 384 512"><path d="M0 128C0 92.7 28.7 64 64 64H320c35.3 0 64 28.7 64 64V384c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V128z"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 384 512"><path d="M96 0C78.3 0 64 14.3 64 32v96h64V32c0-17.7-14.3-32-32-32zM288 0c-17.7 0-32 14.3-32 32v96h64V32c0-17.7-14.3-32-32-32zM32 160c-17.7 0-32 14.3-32 32s14.3 32 32 32v32c0 77.4 55 142 128 156.8V480c0 17.7 14.3 32 32 32s32-14.3 32-32V412.8C297 398 352 333.4 352 256V224c17.7 0 32-14.3 32-32s-14.3-32-32-32H32z"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 576 512"><path d="M88.7 223.8L0 375.8V96C0 60.7 28.7 32 64 32H181.5c17 0 33.3 6.7 45.3 18.7l26.5 26.5c12 12 28.3 18.7 45.3 18.7H416c35.3 0 64 28.7 64 64v32H144c-22.8 0-43.8 12.1-55.3 31.8zm27.6 16.1C122.1 230 132.6 224 144 224H544c11.5 0 22 6.1 27.7 16.1s5.7 22.2-.1 32.1l-112 192C453.9 474 443.4 480 432 480H32c-11.5 0-22-6.1-27.7-16.1s-5.7-22.2 .1-32.1l112-192z"/></symbol>
+    <symbol id="i-folder-tree" viewBox="0 0 576 512"><path d="M64 32C64 14.3 49.7 0 32 0S0 14.3 0 32v96V384c0 35.3 28.7 64 64 64H256V384H64V160H256V96H64V32zM288 192c0 17.7 14.3 32 32 32H544c17.7 0 32-14.3 32-32V64c0-17.7-14.3-32-32-32H445.3c-8.5 0-16.6-3.4-22.6-9.4L409.4 9.4c-6-6-14.1-9.4-22.6-9.4H320c-17.7 0-32 14.3-32 32V192zm0 288c0 17.7 14.3 32 32 32H544c17.7 0 32-14.3 32-32V352c0-17.7-14.3-32-32-32H445.3c-8.5 0-16.6-3.4-22.6-9.4l-13.3-13.3c-6-6-14.1-9.4-22.6-9.4H320c-17.7 0-32 14.3-32 32V480z"/></symbol>
+    <symbol id="i-floppy-disk" viewBox="0 0 448 512"><path d="M64 32C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V173.3c0-17-6.7-33.3-18.7-45.3L352 50.7C340 38.7 323.7 32 306.7 32H64zm0 96c0-17.7 14.3-32 32-32H288c17.7 0 32 14.3 32 32v64c0 17.7-14.3 32-32 32H96c-17.7 0-32-14.3-32-32V128zM224 288a64 64 0 1 1 0 128 64 64 0 1 1 0-128z"/></symbol>
+    <symbol id="i-list-ol" viewBox="0 0 512 512"><path d="M24 56c0-13.3 10.7-24 24-24H80c13.3 0 24 10.7 24 24V176h16c13.3 0 24 10.7 24 24s-10.7 24-24 24H40c-13.3 0-24-10.7-24-24s10.7-24 24-24H56V80H48C34.7 80 24 69.3 24 56zM86.7 341.2c-6.5-7.4-18.3-6.9-24 1.2L51.5 357.9c-7.7 10.8-22.7 13.3-33.5 5.6s-13.3-22.7-5.6-33.5l11.1-15.6c23.7-33.2 72.3-35.6 99.2-4.9c21.3 24.4 20.8 60.9-1.1 84.7L86.8 432H120c13.3 0 24 10.7 24 24s-10.7 24-24 24H32c-9.5 0-18.2-5.6-22-14.4s-2.1-18.9 4.3-25.9l72-78c5.3-5.8 5.4-14.6 .3-20.5zM224 64H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32zm0 160H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32zm0 160H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H224c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></symbol>
+    <symbol id="i-list-check" viewBox="0 0 512 512"><path d="M152.1 38.2c9.9 8.9 10.7 24 1.8 33.9l-72 80c-4.4 4.9-10.6 7.8-17.2 7.9s-12.9-2.4-17.6-7L7 113C-2.3 103.6-2.3 88.4 7 79s24.6-9.4 33.9 0l22.1 22.1 55.1-61.2c8.9-9.9 24-10.7 33.9-1.8zm0 160c9.9 8.9 10.7 24 1.8 33.9l-72 80c-4.4 4.9-10.6 7.8-17.2 7.9s-12.9-2.4-17.6-7L7 273c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l22.1 22.1 55.1-61.2c8.9-9.9 24-10.7 33.9-1.8zM224 96c0-17.7 14.3-32 32-32H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H256c-17.7 0-32-14.3-32-32zm0 160c0-17.7 14.3-32 32-32H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H256c-17.7 0-32-14.3-32-32zM160 416c0-17.7 14.3-32 32-32H480c17.7 0 32 14.3 32 32s-14.3 32-32 32H192c-17.7 0-32-14.3-32-32zM48 368a48 48 0 1 1 0 96 48 48 0 1 1 0-96z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 448 512"><path d="M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 448 512"><path d="M256 80c0-17.7-14.3-32-32-32s-32 14.3-32 32V224H48c-17.7 0-32 14.3-32 32s14.3 32 32 32H192V432c0 17.7 14.3 32 32 32s32-14.3 32-32V288H400c17.7 0 32-14.3 32-32s-14.3-32-32-32H256V80z"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 512 512"><path d="M362.7 19.3L314.3 67.7 444.3 197.7l48.4-48.4c25-25 25-65.5 0-90.5L453.3 19.3c-25-25-65.5-25-90.5 0zm-71 71L58.6 323.5c-10.4 10.4-18 23.3-22.2 37.4L1 481.2C-1.5 489.7 .8 498.8 7 505s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L421.7 220.3 291.7 90.3z"/></symbol>
+    <symbol id="i-trash-can" viewBox="0 0 448 512"><path d="M135.2 17.7C140.6 6.8 151.7 0 163.8 0H284.2c12.1 0 23.2 6.8 28.6 17.7L320 32h96c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 96 0 81.7 0 64S14.3 32 32 32h96l7.2-14.3zM32 128H416V448c0 35.3-28.7 64-64 64H96c-35.3 0-64-28.7-64-64V128zm96 64c-8.8 0-16 7.2-16 16V432c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16zm96 0c-8.8 0-16 7.2-16 16V432c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16zm96 0c-8.8 0-16 7.2-16 16V432c0 8.8 7.2 16 16 16s16-7.2 16-16V208c0-8.8-7.2-16-16-16z"/></symbol>
+    <symbol id="i-broom" viewBox="0 0 576 512"><path d="M566.6 54.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192-34.7-34.7c-4.2-4.2-10-6.6-16-6.6c-12.5 0-22.6 10.1-22.6 22.6v29.1L364.3 320h29.1c12.5 0 22.6-10.1 22.6-22.6c0-6-2.4-11.8-6.6-16l-34.7-34.7 192-192zM341.1 353.4L222.6 234.9c-42.7-3.7-85.2 11.7-115.8 42.3l-8 8C76.5 307.5 64 337.7 64 369.2c0 6.8 7.1 11.2 13.2 8.2l51.1-25.5c5-2.5 9.5 4.1 5.4 7.9L7.3 473.4C2.7 477.6 0 483.6 0 489.9C0 502.1 9.9 512 22.1 512l173.3 0c38.8 0 75.9-15.4 103.4-42.8c30.6-30.6 45.9-73.1 42.3-115.8z"/></symbol>
+    <symbol id="i-xmark" viewBox="0 0 384 512"><path d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"/></symbol>
+    <symbol id="i-telegram" viewBox="0 0 496 512"><path d="M248,8C111.033,8,0,119.033,0,256S111.033,504,248,504,496,392.967,496,256,384.967,8,248,8ZM362.952,176.66c-3.732,39.215-19.881,134.378-28.1,178.3-3.476,18.584-10.322,24.816-16.948,25.425-14.4,1.326-25.338-9.517-39.287-18.661-21.827-14.308-34.158-23.215-55.346-37.177-24.485-16.135-8.612-25,5.342-39.5,3.652-3.793,67.107-61.51,68.335-66.746.153-.655.3-3.1-1.154-4.384s-3.59-.849-5.135-.5q-3.283.746-104.608,69.142-14.845,10.194-26.894,9.934c-8.855-.191-25.888-5.006-38.551-9.123-15.531-5.048-27.875-7.717-26.8-16.291q.84-6.7,18.45-13.7,108.446-47.248,144.628-62.3c68.872-28.647,83.183-33.623,92.511-33.789,2.052-.034,6.639.474,9.61,2.885a10.452,10.452,0,0,1,3.53,6.716A43.765,43.765,0,0,1,362.952,176.66Z"/></symbol>
+  </svg>
+
+  <div class="app">
+
+    <header class="topbar">
+      <a class="brand" href="#dashboard">EMOS</a>
+      <span id="status" class="pill pill--unknown" role="status" aria-live="polite">检测中…</span>
+    </header>
+
+    <main class="content">
+
+      <div id="page-dashboard" class="hidden">
+
+      <section class="hello">
+        <h1 class="hello__title">仪表盘</h1>
+        <p class="hello__sub">欢迎回来，<span id="welcome-name">访客</span></p>
+      </section>
+
+      <!-- 个人 / 登录 -->
+      <section class="card">
+        <div class="profile">
+          <div class="profile__avatar"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg></div>
+          <div class="profile__meta">
+            <div class="profile__name" id="profile-name">未登录</div>
+            <div class="profile__tag">用户</div>
+          </div>
+          <div class="profile__tools">
+            <button class="iconbtn" id="btn-copy-uid" title="复制用户ID" aria-label="复制用户ID"><svg class="ico" aria-hidden="true"><use href="#i-id-card"/></svg></button>
+            <button class="iconbtn" id="btn-copy-token" title="复制 Token" aria-label="复制 Token"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg></button>
+            <button class="iconbtn iconbtn--danger" id="btn-logout" title="退出登录" aria-label="退出登录"><svg class="ico" aria-hidden="true"><use href="#i-right-from-bracket"/></svg></button>
+          </div>
+        </div>
+        <div id="user-info" class="userinfo hidden"></div>
+        <div class="actions">
+          <button id="btn-login" class="btn btn--primary"><svg class="ico" aria-hidden="true"><use href="#i-right-to-bracket"/></svg> 快捷登录</button>
+          <button id="btn-refresh" class="btn btn--ghost"><svg class="ico" aria-hidden="true"><use href="#i-rotate"/></svg> 刷新</button>
+        </div>
+      </section>
+
+      <section class="card" id="card-token">
+        <div class="card__head"><span class="card__title"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg> 手动 Token</span></div>
+        <textarea id="manual-token" class="ta" rows="2" placeholder="粘贴 token，或登录后地址栏的 https://emos.best/#/sign?token=xxx"></textarea>
+        <button id="btn-save-token" class="btn btn--primary btn--block"><svg class="ico" aria-hidden="true"><use href="#i-floppy-disk"/></svg> 保存</button>
+      </section>
+
+      <section class="card hidden" id="card-user-data">
+        <div class="card__head">
+          <span class="card__title"><svg class="ico" aria-hidden="true"><use href="#i-database"/></svg> 账户信息</span>
+        </div>
+        <div id="user-data-grid" class="data-grid">
+          <div class="data-item">
+            <div class="data-label"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg> 视频服</div>
+            <div class="data-value" id="field-server-video">-</div>
+          </div>
+          <div class="data-item">
+            <div class="data-label"><svg class="ico" aria-hidden="true"><use href="#i-telegram"/></svg> Telegram ID</div>
+            <div class="data-value" id="field-telegram-user-id">-</div>
+          </div>
+          <div class="data-item">
+            <div class="data-label"><svg class="ico" aria-hidden="true"><use href="#i-id-card"/></svg> 用户ID</div>
+            <div class="data-value" id="field-user-id">-</div>
+          </div>
+          <div class="data-item">
+            <div class="data-label"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> 登录密码</div>
+            <div class="data-value" id="field-password">-</div>
+          </div>
+          <div class="data-item">
+            <div class="data-label"><svg class="ico" aria-hidden="true"><use href="#i-cloud-arrow-up"/></svg> 上传总量</div>
+            <div class="data-value" id="field-size-upload">-</div>
+          </div>
+          <div class="data-item">
+            <div class="data-label"><svg class="ico" aria-hidden="true"><use href="#i-carrot"/></svg> 萝卜</div>
+            <div class="data-value" id="field-carrot">-</div>
+          </div>
+        </div>
+      </section>
+
+      </div><!-- /page-dashboard -->
+
+      <div id="page-media" class="hidden">
+        <div id="media-list-view">
+          <section class="media-hero">
+            <div>
+              <h1 class="media-hero__title">媒体</h1>
+              <p class="media-hero__sub">检索影视片库条目，默认加载前 20 条。</p>
+            </div>
+            <button id="btn-media-refresh" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-rotate"/></svg> 刷新</button>
+          </section>
+
+          <section class="media-panel">
+            <div class="media-toolbar">
+              <div class="media-search">
+                <input id="media-query" class="form-input" type="search" placeholder="搜索片名">
+                <button id="btn-media-search" class="btn btn--primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"/></svg> 搜索</button>
+              </div>
+              <div class="media-filters">
+                <select id="media-type" class="form-select" aria-label="类型">
+                  <option value="">全部类型</option>
+                  <option value="movie">电影</option>
+                  <option value="tv">电视剧</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="media-stats" id="media-stats">
+              <span>结果 <b id="media-total">0</b></span>
+              <span>页码 <b id="media-page-label">1 / 1</b></span>
+            </div>
+
+            <div class="media-results">
+              <div class="media-table-wrap">
+                <table class="media-table">
+                  <thead id="media-table-head"></thead>
+                  <tbody id="media-results-body">
+                    <tr class="queue-empty-row"><td colspan="5">点击搜索或刷新加载片库数据</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="media-pager">
+                <button id="btn-media-prev" class="btn btn--ghost btn--mini" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-chevron-left"/></svg> 上一页</button>
+                <button id="btn-media-next" class="btn btn--ghost btn--mini" type="button" disabled>下一页 <svg class="ico" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div id="media-detail-view" class="hidden">
+          <div class="media-detail-top">
+            <button id="btn-media-back" class="media-back-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-arrow-left"/></svg> 返回</button>
+          </div>
+          <section class="media-detail-page" id="media-detail-page"></section>
+        </div>
+
+        <div class="target-modal hidden" id="detail-upload-modal" aria-hidden="true">
+          <div class="target-modal__dialog detail-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-upload-title">
+            <button class="target-modal__close" id="btn-detail-upload-close" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+            <h2 id="detail-upload-title">上传资源</h2>
+            <p class="target-modal__file" id="detail-upload-target">-</p>
+            <div class="detail-upload-picker" id="detail-upload-picker">
+              <input type="file" id="detail-upload-file" class="file-picker__input">
+              <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-from-bracket"/></svg>
+              <strong id="detail-upload-kind-label">选择视频文件</strong>
+              <span id="detail-upload-file-info">未选择文件</span>
+              <button class="btn btn--ghost btn--mini" id="btn-detail-upload-pick" type="button">选择文件</button>
+            </div>
+            <label class="form-label" for="detail-upload-storage">存储</label>
+            <select id="detail-upload-storage" class="form-select">
+              <option value="zn_r2_upload" selected>固定位置（zn_r2_upload）</option>
+              <option value="auto">自动选择</option>
+              <option value="global">全球存储</option>
+              <option value="internal">内部存储</option>
+            </select>
+            <div class="detail-upload-progress hidden" id="detail-upload-progress">
+              <div class="queue-progress"><div class="queue-progress__bar" id="detail-upload-progress-bar"></div></div>
+              <span id="detail-upload-progress-text">0%</span>
+            </div>
+            <div class="detail-upload-error hidden" id="detail-upload-error"></div>
+            <div class="target-modal__footer">
+              <button class="btn btn--ghost" id="btn-detail-upload-cancel" type="button">取消</button>
+              <button class="btn btn--primary" id="btn-detail-upload-submit" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-arrow-up-from-bracket"/></svg> 上传</button>
+            </div>
+          </div>
+        </div>
+      </div><!-- /page-media -->
+
+      <div id="page-watch" class="hidden">
+        <div id="watch-list-view">
+          <section class="watch-hero">
+            <h1>片单管理</h1>
+          </section>
+
+          <section class="watch-toolbar" aria-label="片单筛选">
+            <div class="watch-segments">
+              <button class="watch-segment is-active" data-watch-filter="all" type="button">全部</button>
+              <button class="watch-segment" data-watch-filter="mine" type="button">我的</button>
+              <button class="watch-segment" data-watch-filter="subscribed" type="button">已订阅</button>
+            </div>
+            <div class="watch-search">
+              <svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"/></svg>
+              <input id="watch-query" type="search" placeholder="搜索片单名称...">
+            </div>
+            <div class="watch-actions">
+              <button class="watch-icon-btn" id="btn-watch-mine" type="button" title="我的片单" aria-label="我的片单"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg></button>
+              <button class="watch-icon-btn" id="btn-watch-create" type="button" title="新建片单" aria-label="新建片单"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
+            </div>
+          </section>
+
+          <section class="watch-grid" id="watch-grid"></section>
+          <div class="watch-empty hidden" id="watch-empty">没有找到片单</div>
+          <div class="media-pager watch-pager">
+            <button id="btn-watch-prev" class="btn btn--ghost btn--mini" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-chevron-left"/></svg> 上一页</button>
+            <span id="watch-page-label" class="watch-page-label">1 / 1</span>
+            <button id="btn-watch-next" class="btn btn--ghost btn--mini" type="button" disabled>下一页 <svg class="ico" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          </div>
+        </div>
+
+        <div id="watch-detail-view" class="hidden">
+          <div class="media-detail-top">
+            <button id="btn-watch-back" class="media-back-btn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-arrow-left"/></svg> 返回片单</button>
+          </div>
+          <section class="watch-detail" id="watch-detail"></section>
+        </div>
+
+        <div class="target-modal hidden" id="watch-form-modal" aria-hidden="true">
+          <div class="target-modal__dialog watch-form-dialog" role="dialog" aria-modal="true" aria-labelledby="watch-form-title">
+            <button class="target-modal__close" id="btn-watch-form-close" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+            <h2 id="watch-form-title">新建片单</h2>
+            <div class="watch-form-grid">
+              <label class="form-group">
+                <span class="form-label">名称</span>
+                <input id="watch-form-name" class="form-input" maxlength="100" placeholder="例如：国产剧集">
+              </label>
+              <label class="form-group">
+                <span class="form-label">订阅萝卜</span>
+                <input id="watch-form-point" class="form-input" type="number" min="0" max="50000" value="0">
+              </label>
+            </div>
+            <label class="form-group">
+              <span class="form-label">简介</span>
+              <textarea id="watch-form-description" class="ta watch-form-ta" rows="4" placeholder="写一点片单说明"></textarea>
+            </label>
+            <label class="form-group">
+              <span class="form-label">标签</span>
+              <input id="watch-form-tags" class="form-input" placeholder="用逗号分隔，例如 动态片单, 自动更新, TMDB热门">
+            </label>
+            <label class="form-group">
+              <span class="form-label">封面图地址</span>
+              <input id="watch-form-image" class="form-input" placeholder="可选，图片 URL">
+            </label>
+            <div class="watch-form-options">
+              <label class="form-check"><input id="watch-form-public" type="checkbox" checked> 公开片单</label>
+              <label class="form-check"><input id="watch-form-show-empty" type="checkbox" checked> 显示空媒体</label>
+            </div>
+            <div class="detail-upload-error hidden" id="watch-form-error"></div>
+            <div class="target-modal__footer">
+              <button class="btn btn--ghost" id="btn-watch-form-cancel" type="button">取消</button>
+              <button class="btn btn--primary" id="btn-watch-form-submit" type="button"><svg class="ico" aria-hidden="true"><use href="#i-floppy-disk"/></svg> 保存</button>
+            </div>
+          </div>
+        </div>
+      </div><!-- /page-watch -->
+
+      <div id="page-telegram" class="hidden">
+        <div class="page-back">
+          <button class="iconbtn" id="btn-telegram-back"><svg class="ico" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+          <span class="page-back__title">Telegram 设置</span>
+        </div>
+
+        <section class="upload-panel telegram-panel">
+          <h2 class="upload-panel__title">Telegram Bot</h2>
+          <div class="telegram-status" id="telegram-status-box">
+            <span>Bot Token <b id="telegram-token-status">-</b></span>
+            <span>轮询状态 <b id="telegram-polling-status">-</b></span>
+          </div>
+
+          <label class="form-group">
+            <span class="form-label">Bot Token</span>
+            <input id="telegram-bot-token" class="form-input" type="password" placeholder="留空则保留已保存 token">
+          </label>
+          <label class="form-group">
+            <span class="form-label">白名单 Telegram user id</span>
+            <textarea id="telegram-allowed-user-ids" class="ta telegram-ta" rows="3" placeholder="多个 ID 用逗号、空格或换行分隔"></textarea>
+          </label>
+          <label class="form-check telegram-check">
+            <input id="telegram-polling-enabled" type="checkbox">
+            启用长轮询 Bot
+          </label>
+          <div class="telegram-help">
+            <span>说明</span>
+            <code id="telegram-polling-help">只需要 Bot Token 和白名单用户 ID；本地服务启动后会主动从 Telegram 拉取消息，不需要公网地址。</code>
+          </div>
+          <div class="detail-upload-error hidden" id="telegram-config-error"></div>
+          <div class="bulk-actions telegram-actions">
+            <button id="btn-telegram-refresh" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-rotate"/></svg> 刷新状态</button>
+            <button id="btn-telegram-start" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg> 启动 Bot</button>
+            <button id="btn-telegram-stop" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-stop"/></svg> 停止 Bot</button>
+            <button id="btn-telegram-save" class="btn btn--primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-floppy-disk"/></svg> 保存配置</button>
+          </div>
+        </section>
+      </div><!-- /page-telegram -->
+
+      <div id="page-upload" class="hidden">
+        <div class="page-back">
+          <button class="iconbtn" id="btn-upload-back"><svg class="ico" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+          <span class="page-back__title">上传</span>
+        </div>
+
+        <section class="upload-panel">
+          <h2 class="upload-panel__title">上传文件</h2>
+          <div class="bulk-dropzone" id="file-picker">
+            <input type="file" id="file-input" class="file-picker__input" multiple>
+            <input type="file" id="folder-input" class="file-picker__input" webkitdirectory multiple>
+            <div class="bulk-dropzone__center">
+              <svg class="ico" aria-hidden="true"><use href="#i-arrow-up-from-bracket"/></svg>
+              <strong>选择视频或字幕</strong>
+              <span>支持多文件和文件夹</span>
+              <div class="bulk-dropzone__actions">
+                <button class="btn btn--primary" id="btn-pick-files" type="button"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up-from-bracket"/></svg> 选择文件</button>
+                <button class="btn btn--ghost" id="btn-pick-folder" type="button"><svg class="ico" aria-hidden="true"><use href="#i-folder-open"/></svg> 选择文件夹</button>
+              </div>
+            </div>
+          </div>
+          <div class="bulk-toolbar">
+            <div class="queue-stats">
+              <span>总数 <b id="stat-total">0</b></span>
+              <span>可上传 <b id="stat-ready">0</b></span>
+              <span>需处理 <b id="stat-needs">0</b></span>
+              <span>成功 <b id="stat-success">0</b></span>
+              <span>失败 <b id="stat-failed">0</b></span>
+            </div>
+            <div class="bulk-actions">
+              <select id="bulk-storage" class="form-select">
+                <option value="zn_r2_upload" selected>固定位置（zn_r2_upload）</option>
+                <option value="auto">自动选择</option>
+                <option value="global">全球存储</option>
+                <option value="internal">内部存储</option>
+              </select>
+              <input id="bulk-concurrency" class="form-input bulk-concurrency" type="number" min="1" max="6" value="2" aria-label="并行数量">
+              <button id="btn-reidentify" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-rotate"/></svg> 重新识别</button>
+              <button id="btn-upload-all" class="btn btn--primary" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-arrow-up-from-bracket"/></svg> 开始上传</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="upload-panel quark-panel">
+          <div class="quark-head">
+            <div>
+              <h2 class="upload-panel__title">aria2 直链下载</h2>
+              <p class="form-hint">每行粘贴一个 HTTP/HTTPS 文件直链，队列将按输入顺序逐个下载。</p>
+            </div>
+            <div class="quark-head__status">
+              <span class="status-chip status-chip--muted" id="aria2-status">aria2 未连接</span>
+              <button id="btn-aria2-test" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg> 测试 aria2</button>
+              <button id="btn-aria2-settings" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> aria2 设置</button>
+            </div>
+          </div>
+        <div class="auto-pilot-bar">
+          <label class="form-check">
+            <input id="auto-pilot" type="checkbox">
+            <span>自动流程</span>
+            <div class="auto-pilot-stats hidden" id="auto-pilot-stats"></div>
+          </label>
+        </div>
+          <div class="quark-form">
+            <label class="form-group form-group--grow">
+              <span class="form-label">下载直链</span>
+              <div class="quark-link-input">
+                <textarea id="quark-share-url" class="form-input aria2-link-input" rows="5" placeholder="每行一个文件直链或 AList/OpenList 文件夹链接，例如：&#10;https://example.com/video-01.mkv&#10;https://alist.example.com/d/quark_DL/剧集"></textarea>
+                <button id="btn-quark-parse" class="btn btn--primary quark-link-input__parse" type="button"><svg class="ico" aria-hidden="true"><use href="#i-list-ol"/></svg> 解析路径</button>
+              </div>
+            </label>
+          </div>
+          <div class="detail-upload-error hidden" id="quark-error"></div>
+          <div class="quark-source-summary hidden" id="quark-source-summary"></div>
+          <div class="quark-task" id="quark-task">
+            <div class="quark-task__meta">
+              <strong id="quark-task-message">暂无下载任务</strong>
+              <span id="quark-task-stage">空闲</span>
+            </div>
+            <div class="queue-progress quark-progress"><div class="queue-progress__bar" id="quark-progress-bar" style="width: 0%"></div></div>
+            <span class="queue-progress__text" id="quark-progress-text">0%</span>
+            <div class="quark-current-download hidden" id="quark-current-download"></div>
+            <div class="quark-download-queue hidden" id="quark-download-queue"></div>
+          </div>
+          <div class="bulk-actions quark-actions">
+            <button id="btn-quark-start" class="btn btn--primary" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg> 开始顺序下载</button>
+            <button id="btn-quark-pause" class="btn btn--ghost" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg> 暂停</button>
+            <button id="btn-quark-continue" class="btn btn--ghost" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg> 恢复下载</button>
+            <button id="btn-quark-clear" class="btn btn--ghost" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-broom"/></svg> 清空队列</button>
+          </div>
+          <section class="download-files-panel" aria-labelledby="download-files-title">
+            <div class="download-files-panel__head">
+              <div class="download-files-panel__title">
+                <strong id="download-files-title">下载目录文件</strong>
+                <span id="download-scan-status">点击扫描读取下载目录中的视频文件</span>
+              </div>
+              <div class="download-files-panel__actions">
+                <button id="btn-toggle-download-files" class="btn btn--ghost" type="button" aria-expanded="true"><svg class="ico" aria-hidden="true"><use href="#i-chevron-up"/></svg> 折叠</button>
+                <label class="form-check download-files-select-all">
+                  <input id="download-files-select-all" type="checkbox">
+                  全选
+                </label>
+                <label class="form-check">
+                  <input id="download-scan-auto-rename" type="checkbox" checked>
+                  扫描时自动规范命名
+                </label>
+                <button id="btn-scan-downloads" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-folder-tree"/></svg> 扫描视频文件</button>
+                <button id="btn-batch-rename-downloads" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-pen"/></svg> 批量命名</button>
+                <button id="btn-add-selected-downloads" class="btn btn--primary" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-list-check"/></svg> 加入上传队列</button>
+              </div>
+            </div>
+             <div class="download-file-list" id="download-file-list">
+              <div class="download-file-list__empty">点击“扫描视频文件”读取下载目录</div>
+            </div>
+          </section>
+          <div class="bulk-actions quark-actions">
+            <button id="btn-quark-refresh" class="btn btn--ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-rotate"/></svg> 刷新任务</button>
+          </div>
+        </section>
+
+        <section class="upload-panel queue-panel">
+          <div class="upload-panel__head">
+            <h2 class="upload-panel__title">上传队列</h2>
+            <button id="btn-clear-successful-uploads" class="btn btn--ghost btn--mini" type="button"><svg class="ico" aria-hidden="true"><use href="#i-broom"/></svg> 清除已成功</button>
+          </div>
+          <div class="queue-table-wrap">
+            <table class="queue-table">
+              <thead>
+                <tr>
+                  <th>文件</th>
+                  <th>解析</th>
+                  <th>目标</th>
+                  <th>状态</th>
+                  <th>进度</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="upload-queue-body">
+                <tr class="queue-empty-row">
+                  <td colspan="6">选择文件后会自动识别上传目标</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="target-modal hidden" id="target-modal" aria-hidden="true">
+          <div class="target-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="target-modal-title">
+            <button class="target-modal__close" id="btn-target-modal-close" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+            <h2 id="target-modal-title">选择上传目标</h2>
+            <p class="target-modal__file" id="target-modal-file">-</p>
+            <section class="direct-target-box">
+              <label class="form-label">直接输入目标</label>
+              <div class="direct-target-box__row">
+                <input id="direct-target-input" class="form-input" placeholder="例如 vl-123 或 ve-456">
+                <button id="btn-direct-target" class="btn btn--primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> 查询目标</button>
+              </div>
+            </section>
+            <div class="modal-search-row">
+              <input type="search" id="modal-search-input" class="form-input" placeholder="搜索片名">
+              <select id="modal-type-filter" class="form-select">
+                <option value="">全部</option>
+                <option value="tv">TV</option>
+                <option value="movie">电影</option>
+              </select>
+              <button id="btn-modal-search" class="btn btn--primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-magnifying-glass"/></svg> 搜索</button>
+            </div>
+            <div class="target-picker-grid">
+              <div class="target-search-list" id="target-video-list"></div>
+              <div class="target-season-list" id="target-season-list"></div>
+            </div>
+            <div class="target-modal__footer">
+              <button class="btn btn--ghost" id="btn-target-modal-cancel" type="button">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="target-modal hidden" id="batch-rename-modal" aria-hidden="true">
+          <div class="target-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="batch-rename-modal-title">
+            <button class="target-modal__close" id="btn-batch-rename-close" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+            <h2 id="batch-rename-modal-title">批量命名</h2>
+            <p class="target-modal__file" id="batch-rename-count">-</p>
+            <div class="quark-config batch-rename-form">
+              <label class="form-group">
+                <span class="form-label">剧集名称</span>
+                <input id="batch-rename-title" class="form-input" placeholder="例如：九门">
+              </label>
+              <label class="form-group">
+                <span class="form-label">季数（留空默认 S01）</span>
+                <input id="batch-rename-season" class="form-input" inputmode="numeric" placeholder="例如：2">
+              </label>
+              <p class="form-hint">从每个文件名提取集数，重命名为「剧名-sXXeYY.扩展名」。未勾选文件时作用于下载目录里所有文件。</p>
+            </div>
+            <div class="target-modal__footer">
+              <button id="btn-batch-rename-apply" class="btn btn--primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-floppy-disk"/></svg> 开始重命名</button>
+              <button class="btn btn--ghost" id="btn-batch-rename-cancel" type="button">关闭</button>
+            </div>
+          </div>
+        </div>
+        <div class="target-modal hidden" id="aria2-settings-modal" aria-hidden="true">
+          <div class="target-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="aria2-settings-modal-title">
+            <button class="target-modal__close" id="btn-aria2-settings-close" type="button" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#i-xmark"/></svg></button>
+            <h2 id="aria2-settings-modal-title">aria2 设置</h2>
+            <div class="quark-config quark-aria2-config aria2-settings-form">
+              <label class="form-group quark-dir">
+                <span class="form-label">下载目录</span>
+                <input id="quark-download-dir" class="form-input" placeholder="data/aria2-downloads">
+              </label>
+              <label class="form-group quark-aria2-rpc">
+                <span class="form-label">aria2 RPC 地址</span>
+                <input id="aria2-rpc-url" class="form-input" placeholder="http://127.0.0.1:6800/jsonrpc">
+              </label>
+              <label class="form-group quark-aria2-secret">
+                <span class="form-label">RPC 密钥</span>
+                <input id="aria2-rpc-secret" class="form-input" type="password" placeholder="留空则保留已保存密钥">
+              </label>
+              <label class="form-group quark-aria2-executable">
+                <span class="form-label">aria2c 可执行文件</span>
+                <input id="aria2-executable" class="form-input" placeholder="aria2c 或 aria2c.exe 完整路径">
+              </label>
+              <label class="form-group quark-aria2-executable">
+                <span class="form-label">AList / OpenList Token</span>
+                <input id="quark-alist-token" class="form-input" type="password" placeholder="可选，私有目录才需要">
+              </label>
+              <label class="form-check quark-cleanup">
+                <input id="aria2-auto-start" type="checkbox" checked>
+                aria2 未连接时自动启动
+              </label>
+              <label class="form-check quark-cleanup">
+                <input id="download-delete-after-upload" type="checkbox" checked>
+                上传成功后删除本地视频
+              </label>
+              <details class="rename-advanced">
+                <summary>重命名高级设置</summary>
+                <label class="form-group">
+                  <span class="form-label">命名模板</span>
+                  <input id="rename-format" class="form-input" placeholder="留空使用默认（compact：剧名-s02e01）">
+                  <p class="form-hint">支持占位符：{series} 剧名 · {season} {episode} 季集 · {title} 集标题 · {name} 片名 · {year} 年份 · {quality} 技术参数 · {group} 发布组 · {extension} 扩展名；数字可补零如 {season:02}。可留空走默认模板。</p>
+                </label>
+                <label class="form-check quark-cleanup">
+                  <input id="rename-title-case" type="checkbox">
+                  标题 Title Case（英文标题首字母大写，冠词/连词小写）
+                </label>
+                <label class="form-check quark-cleanup">
+                  <input id="rename-subtitle" type="checkbox" checked>
+                  字幕伴随重命名（同名 .srt/.ass 等跟随主视频改名）
+                </label>
+                <label class="form-check quark-cleanup">
+                  <input id="rename-enrich" type="checkbox">
+                  联网补全（用 TMDb 补齐剧名/集标题/年份，需填下方 API Key）
+                </label>
+                <label class="form-group">
+                  <span class="form-label">TMDb API Key（v3）</span>
+                  <input id="tmdb-api-key" class="form-input" type="password" placeholder="可选，联网补全时才需要">
+                </label>
+                <label class="form-group">
+                  <span class="form-label">补全语言</span>
+                  <input id="rename-language" class="form-input" placeholder="zh-CN">
+                </label>
+              </details>
+            </div>
+            <div class="target-modal__footer">
+              <button id="btn-quark-save" class="btn btn--primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-floppy-disk"/></svg> 保存配置</button>
+              <button class="btn btn--ghost" id="btn-aria2-settings-cancel" type="button">关闭</button>
+            </div>
+          </div>
+        </div>
+      </div><!-- /page-upload -->
+
+    </main>
+
+    <!-- 主导航：移动端底部，桌面端左侧 -->
+    <nav class="tabbar hidden">
+      <a class="tab js-nav-home" href="#"><svg class="ico" aria-hidden="true"><use href="#i-house"/></svg><span>主页</span></a>
+      <a class="tab js-nav-media" href="#"><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg><span>媒体</span></a>
+      <a class="tab js-nav-watch" href="#"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg><span>片单</span></a>
+      <a class="tab js-nav-upload" href="#"><svg class="ico" aria-hidden="true"><use href="#i-cloud-arrow-up"/></svg><span>上传</span></a>
+      <button class="tab" id="tab-more" type="button"><svg class="ico" aria-hidden="true"><use href="#i-ellipsis"/></svg><span>更多</span></button>
+    </nav>
+
+    <!-- 更多 · 上拉面板 -->
+    <div class="sheet-overlay" id="sheet-overlay" hidden></div>
+    <aside class="sheet" id="sheet" aria-hidden="true">
+      <div class="sheet__handle" aria-hidden="true"></div>
+      <div class="sheet__title">更多功能</div>
+      <div class="sheet__grid">
+        <button class="sheet__item" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg><span>求片</span></button>
+        <button class="sheet__item" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-network-wired"/></svg><span>线路</span></button>
+        <a class="sheet__item js-nav-upload" href="#"><svg class="ico" aria-hidden="true"><use href="#i-cloud-arrow-down"/></svg><span>aria2 下载</span></a>
+        <a class="sheet__item js-nav-telegram" href="#"><svg class="ico" aria-hidden="true"><use href="#i-telegram"/></svg><span>Telegram</span></a>
+      </div>
+      <div class="sheet__user">
+        <div class="sheet__avatar"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg></div>
+        <span id="sidebar-username" class="sheet__username">未登录</span>
+      </div>
+    </aside>
+
+    <div class="toast-container" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    // 仅控制「更多」面板的开关，与 app.js 隔离
+    (function () {
+      // 首屏路由：在 module 脚本执行前同步按 hash 显示正确页面，避免先闪一下仪表盘。
+      var PAGES = ['dashboard', 'media', 'watch', 'telegram', 'upload'];
+      var rawHash = (location.hash || '').replace(/^#/, '');
+      var startPage = PAGES.indexOf(rawHash) >= 0 ? rawHash : 'dashboard';
+      var startEl = document.getElementById('page-' + startPage);
+      if (startEl) startEl.classList.remove('hidden');
+      var navMap = { dashboard: 'js-nav-home', media: 'js-nav-media', watch: 'js-nav-watch', upload: 'js-nav-upload' };
+      var navEl = navMap[startPage] ? document.querySelector('.tab.' + navMap[startPage]) : null;
+      if (navEl) navEl.classList.add('is-active');
+
+      // 已登录才显示主导航（未登录只留登录页），同步执行避免闪烁
+      var loggedIn = !!localStorage.getItem('emos_token');
+      var tabbarEl = document.querySelector('.tabbar');
+      if (tabbarEl) tabbarEl.classList.toggle('hidden', !loggedIn);
+      if (!loggedIn) {
+        var pageEl = document.getElementById('page-' + startPage);
+        if (pageEl && startPage !== 'dashboard') {
+          pageEl.classList.add('hidden');
+          var homeEl = document.getElementById('page-dashboard');
+          if (homeEl) homeEl.classList.remove('hidden');
+        }
+      }
+
+      const more = document.getElementById('tab-more');
+      const sheet = document.getElementById('sheet');
+      const overlay = document.getElementById('sheet-overlay');
+      function open() {
+        sheet.classList.add('is-open');
+        sheet.setAttribute('aria-hidden', 'false');
+        overlay.hidden = false;
+      }
+      function close() {
+        sheet.classList.remove('is-open');
+        sheet.setAttribute('aria-hidden', 'true');
+        overlay.hidden = true;
+      }
+      more.addEventListener('click', e => {
+        e.stopPropagation();
+        sheet.classList.contains('is-open') ? close() : open();
+      });
+      overlay.addEventListener('click', close);
+      document.addEventListener('click', e => {
+        if (!sheet.classList.contains('is-open')) return;
+        if (sheet.contains(e.target) || more.contains(e.target)) return;
+        close();
+      });
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    })();
+  </script>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
+

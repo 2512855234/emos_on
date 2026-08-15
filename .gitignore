@@ -1,0 +1,9 @@
+node_modules
+data
+server/config.json
+*.log
+api.postman_collection.json
+Dockerfile*
+compose*.yml
+compose*.yaml
+deploy
