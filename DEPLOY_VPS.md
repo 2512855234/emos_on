@@ -38,11 +38,17 @@ scp -r ./EMOS_on root@<vps>:/opt/EMOS_on
   "telegramAllowedUserIds": ["<你的 Telegram user id>"],
   "telegramPollingEnabled": true,
   "alistToken": "",
+  "alistUsername": "",
+  "alistPassword": "",
+  "alistInboxUrl": "",
+  "alistPollIntervalSec": 0,
+  "alistDeleteAfterDownload": false,
   "aria2DownloadDir": "data/aria2-downloads",
   "aria2RpcUrl": "http://127.0.0.1:6800/jsonrpc",
   "aria2RpcSecret": "",
   "aria2AutoStart": true,
   "aria2Executable": "aria2c",
+  "aria2QuarkSplit": 8,
   "qbittorrentUrl": "http://127.0.0.1:8080",
   "qbittorrentUsername": "admin",
   "qbittorrentPassword": "",
@@ -100,6 +106,7 @@ systemctl status emos-on
 - `/token <token或回调链接>`：直接更新 Token（会自动尝试删除消息）并恢复暂停的自动队列
 - `/check`：自检 EMOS、aria2、qBittorrent 与 TMDb 状态
 - `/dl <链接>`：投递直链 / AList 目录 / 磁力 / PT 种子（也可直接粘贴链接），自动排队下载、重命名补全并识别上传
+- `/sync`：扫描固定 AList 收件箱目录（`alistInboxUrl`）将新视频自动入队（也可配 `alistPollIntervalSec` 如 `180` 秒定时自动同步）
 - `/status`：查看下载与自动上传队列状态（附暂停/恢复/重试/清空按钮）
 - `/manual`：处理自动识别失败或上传失败的文件（绑定 `ve-/vl-` 或搜索选季选集、重命名、重试、删文件）
 - `/watch` / `/watchnew` / `/add`：片单浏览、订阅、新建、编辑、删除与增删视频

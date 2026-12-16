@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isAlistShareUrl, isQbittorrentLink } from "../server/alist.mjs";
+import { isAlistShareUrl, isQbittorrentLink, normalizeAlistHeaders } from "../server/alist.mjs";
 import { createLoginSession, renderCallbackPage, startCallbackServer, stopCallbackServer } from "../server/callback.mjs";
-import { findDownloadedVideoPaths } from "../server/downloader.mjs";
+import { buildAria2DownloadOptions, findDownloadedVideoPaths } from "../server/downloader.mjs";
 import { enrichMediaMetadata } from "../server/enrich.mjs";
 import { getUploadQueuePublic } from "../server/upload-queue.mjs";
 import { notifyUploadQueueEvent } from "../server/telegram.mjs";
@@ -92,7 +92,16 @@ try {
   await stopCallbackServer();
 }
 
-// 6. 自动上传队列与 Telegram 模块导出检查
+// 6. AList Header 透传 & 夸克并发保护
+const normHeaders = normalizeAlistHeaders({ Referer: ["https://pan.quark.cn/"], Cookie: "__puus=test" });
+check("AList Header 规整化数组与字符串", normHeaders.length, 2);
+const quarkOpts = buildAria2DownloadOptions("/downloads/01.mkv", "https://dl-c-zb-u.drive.quark.cn/file", ["Cookie: __puus=abc"], { aria2QuarkSplit: 6 });
+check("夸克直链自动应用 aria2QuarkSplit", quarkOpts.split, "6");
+check("夸克直链自动补全 Referer 且保留 Cookie", quarkOpts.header.some((h) => h.startsWith("Referer:")) && quarkOpts.header.some((h) => h.startsWith("Cookie:")), true);
+const normalOpts = buildAria2DownloadOptions("/downloads/01.mkv", "https://cdn.example.com/01.mkv", [], {});
+check("普通直链保持 16 并发", normalOpts.split, "16");
+
+// 7. 自动上传队列与 Telegram 模块导出检查
 check("getUploadQueuePublic 返回标准状态结构", typeof getUploadQueuePublic()?.counts?.uploading, "number");
 check("notifyUploadQueueEvent 可调用", typeof notifyUploadQueueEvent, "function");
 

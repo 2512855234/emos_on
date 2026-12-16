@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createLoginSession } from "./callback.mjs";
 import {
+  getAlistInboxUrl,
   getEffectiveToken,
   getPublicCallbackBaseUrl,
   isTelegramAllowed,
@@ -15,7 +16,9 @@ import {
   getDownloadStatusSummary,
   getQbittorrentStatus,
   pauseDownloadQueue,
+  resetAlistInboxSeen,
   resumeDownloadQueue,
+  syncAlistInbox,
 } from "./downloader.mjs";
 import {
   addVideoToWatch,
@@ -191,12 +194,20 @@ export async function notifyUploadQueueEvent(event) {
   }
 }
 
+export async function notifyInboxSynced({ added, items = [] }) {
+  const cfg = loadConfig();
+  const names = items.slice(0, 8).map((item) => `• ${item.name}`).join("\n");
+  const text = `📥 AList 收件箱发现 ${added} 个新视频，已自动加入队列：\n${names}${items.length > 8 ? `\n…等共 ${items.length} 项` : ""}`;
+  await notifyTelegram(cfg, text);
+}
+
 export async function syncTelegramCommands(cfg) {
   if (!cfg.telegramBotToken) return;
   try {
     await telegramApi(cfg, "setMyCommands", {
       commands: [
         { command: "dl", description: "投递直链 / AList / PT 链接自动排队下载上传" },
+        { command: "sync", description: "扫描 AList 固定收件箱并自动入队下载上传" },
         { command: "status", description: "查看下载与自动上传队列状态" },
         { command: "manual", description: "处理未识别或上传失败的文件" },
         { command: "watch", description: "片单管理（浏览/订阅/新建/编辑/增删片）" },
@@ -370,6 +381,9 @@ function buildStatusView() {
       { text: `🛠 异常项 (${up.counts.needs_manual + up.counts.failed})`, callback_data: "mn:list" },
     ],
   ];
+  if (getAlistInboxUrl(loadConfig())) {
+    keyboard.push([{ text: "📥 同步 AList 收件箱", callback_data: "st:sync" }]);
+  }
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: keyboard } };
 }
 
@@ -644,6 +658,9 @@ async function handleTelegramMessage(cfg, message) {
         await telegramApi(cfg, "sendMessage", { chat_id: chatId, ...view });
         return;
       }
+      case "sync":
+        await handleSyncCommand(cfg, chatId, arg);
+        return;
       case "login":
         await handleLoginCommand(cfg, chatId);
         return;
@@ -682,6 +699,7 @@ async function sendHelp(cfg, chatId) {
       "",
       "【自动下载与上传】",
       "/dl <链接> - 投递直链 / AList 目录 / PT 磁力或种子，自动排队下载并重命名上传（也支持直接粘贴链接）",
+      "/sync [reset] - 扫描 AList 固定收件箱自动入队（加 reset 清空已同步去重记录）",
       "/status - 查看下载与自动上传队列状态（附暂停/恢复/重试按钮）",
       "/manual - 处理未识别或上传失败的文件（绑定目标/重命名/重试/删除）",
       "/pause /resume /clear - 暂停、恢复/重试失败项、清空已完成项",
@@ -722,6 +740,37 @@ async function handleDownloadCommand(cfg, chatId, rawLink) {
     links.length > 10 ? `…等共 ${links.length} 项` : "",
   ].filter(Boolean);
   await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: clipText(lines.join("\n")) });
+}
+
+async function handleSyncCommand(cfg, chatId, arg) {
+  if (arg.toLowerCase() === "reset") {
+    resetAlistInboxSeen();
+    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "已清空 AList 收件箱去重记录，下次 /sync 将重新扫描全部视频。" });
+    return;
+  }
+  const res = await syncAlistInbox({ fromPoller: false });
+  if (res.busy) {
+    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "收件箱正在同步中，请稍候。" });
+    return;
+  }
+  if (!res.total) {
+    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "📥 AList 收件箱中没有发现视频文件。" });
+    return;
+  }
+  if (!res.added) {
+    await telegramApi(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: `📥 收件箱共 ${res.total} 个视频，均已处理过（如需重扫请发送 /sync reset）。`,
+    });
+    return;
+  }
+  const names = res.items.slice(0, 10).map((item) => `• ${item.name}`).join("\n");
+  await telegramApi(cfg, "sendMessage", {
+    chat_id: chatId,
+    text: clipText(
+      `📥 收件箱新增 ${res.added} 个视频加入自动队列${res.skipped ? `（跳过 ${res.skipped} 个已处理）` : ""}：\n${names}${res.items.length > 10 ? `\n…等共 ${res.items.length} 项` : ""}`
+    ),
+  });
 }
 
 async function handleLoginCommand(cfg, chatId) {
@@ -796,6 +845,8 @@ async function handleConfigCommand(cfg, chatId) {
     `• 下载目录：${cfg.aria2DownloadDir}`,
     `• aria2 RPC：${cfg.aria2RpcUrl}（自动启动：${cfg.aria2AutoStart !== false ? "是" : "否"}）`,
     `• qBittorrent：${cfg.qbittorrentUrl}（用户：${cfg.qbittorrentUsername || "admin"}）`,
+    `• AList 收件箱：${getAlistInboxUrl(cfg) || "未配置"}（轮询：${Number(cfg.alistPollIntervalSec) >= 30 ? `${cfg.alistPollIntervalSec}s` : "手动 /sync"} · 下载后删源：${cfg.alistDeleteAfterDownload ? "开" : "关"}）`,
+    `• 夸克并发线程：${cfg.aria2QuarkSplit || 8}`,
     `• 自动重命名：${cfg.aria2AutoRename !== false ? "开" : "关"}（风格：${cfg.aria2RenameStyle}，模板：${cfg.aria2RenameFormat || "默认"}）`,
     `• Title Case：${cfg.aria2RenameTitleCase ? "开" : "关"} · 伴随字幕：${cfg.aria2RenameSubtitle !== false ? "开" : "关"}`,
     `• TMDb 补全：${cfg.aria2RenameEnrich ? "开" : "关"}（语言：${cfg.aria2RenameLanguage || "zh-CN"}，Key：${cfg.tmdbApiKey ? "已配置" : "未配置"}）`,
@@ -1044,6 +1095,12 @@ async function handleTelegramCallback(cfg, callbackQuery) {
       const view = buildStatusView();
       await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
       return answer(`已清空下载 ${dlRemoved} · 上传 ${upRemoved}`);
+    }
+    if (data === "st:sync") {
+      const res = await syncAlistInbox({ fromPoller: false });
+      const view = buildStatusView();
+      await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
+      return answer(res.added ? `收件箱新增 ${res.added} 项已入队` : "收件箱暂无新视频");
     }
     if (data === "mn:list") {
       const view = buildManualListView();

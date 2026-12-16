@@ -1,8 +1,15 @@
 ﻿import { startCallbackServer, stopCallbackServer } from "./callback.mjs";
 import { loadConfig, migrateLegacyToken } from "./config.mjs";
-import { restoreDownloadQueue, setOnDownloadedFilesHook, shutdownDownloader } from "./downloader.mjs";
+import {
+  restoreDownloadQueue,
+  setOnDownloadedFilesHook,
+  setOnInboxSyncedHook,
+  shutdownDownloader,
+  startAlistInboxPoller,
+} from "./downloader.mjs";
 import { runEmosSelfTest } from "./emos.mjs";
 import {
+  notifyInboxSynced,
   notifyTelegram,
   notifyUploadQueueEvent,
   startTelegramPolling,
@@ -27,8 +34,9 @@ setOnDownloadedFilesHook((files) => {
   runUploadQueue();
 });
 
-// 队列事件（批次完成 / 认证失效）推送到 Telegram 白名单用户
+// 队列事件（批次完成 / 认证失效）与收件箱同步推送到 Telegram 白名单用户
 setUploadQueueNotifier(notifyUploadQueueEvent);
+setOnInboxSyncedHook(notifyInboxSynced);
 
 const cfg = loadConfig();
 
@@ -51,6 +59,7 @@ if (!cfg.baseUrl || cfg.baseUrl.includes("你的emos地址")) {
 
 restoreDownloadQueue();
 restoreUploadQueue();
+startAlistInboxPoller();
 
 if (cfg.telegramPollingEnabled && cfg.telegramBotToken) {
   startTelegramPolling();

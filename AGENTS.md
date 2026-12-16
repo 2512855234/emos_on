@@ -17,8 +17,8 @@
   - `server/index.mjs`：主入口、模块装配、启动恢复与 `SIGINT`/`SIGTERM` 优雅退出。
   - `server/config.mjs`：配置内存缓存（mtime 失效）、原子落盘、`data/auth-token.json` 读写与路径校验。
   - `server/emos.mjs`：EMOS API 客户端（`api.emos.best`，含超时、Cloudflare 检测、连通自检与片单 CRUD 封装）。
-  - `server/alist.mjs`：AList / OpenList 目录与分享链接分页展开（guest token TTL + 过期自动刷新）及直链/PT 分流判断。
-  - `server/downloader.mjs`：服务端顺序下载队列，同时支持 aria2（直链/AList）与 qBittorrent（PT 磁力/种子，兼容 v5 `stop`/`start` 与整季多视频扫描），进度落盘节流（5s）。
+  - `server/alist.mjs`：AList / OpenList 目录与分享链接分页展开（支持账号密码或 guest 自动登录刷新 TTL）、轮到下载时实时取新 `raw_url` 与 `header` 透传、收件箱视频扫描与可选远程删除、直链/PT 分流判断。
+  - `server/downloader.mjs`：服务端顺序下载队列，同时支持 aria2（直链/AList，夸克域名自动限并发并补 Referer/透传 Header）与 qBittorrent（PT 磁力/种子，兼容 v5 `stop`/`start` 与整季多视频扫描），含固定 AList 收件箱去重同步（`data/alist-inbox-seen.json`）与定时轮询，进度落盘节流（5s）。
   - `server/rename.mjs`：mnamer 风格重命名纯函数（模板引擎、Title Case、字幕伴随；自定义模板/Title Case/TMDb overrides 不受早退拦截）。
   - `server/enrich.mjs`：TMDb 联网补全（6h 缓存，按 `aria2RenameLanguage` 分语言缓存，失败静默降级）。
   - `server/identify.mjs`：上传目标识别（复用中文季数解析，支持 4 位集数，带 TTL 剧集缓存）。
@@ -26,7 +26,7 @@
   - `server/upload-queue.mjs`：服务端自动上传队列状态机（`pending_identify → identified → uploading → done`，自动兼容迁移旧 `data/pipeline.json`，认证失败时自动退回 `identified` 避免恢复卡死，支持人工绑定/重命名/重试/删除）。
   - `server/callback.mjs`：极简 `node:http` 回调服务（仅 `/callback/:uuid`、`/callback`、`/callback/token`、`/callback/done`、`/healthz`；尊重 `HOST` 环境变量、同源校验、会话一次性消费、防 `<script>` XSS）。
   - `server/telegram.mjs`：Telegram Bot 长轮询（带客户端超时与优雅中止）及完整交互：
-    - 自动队列：`/dl`（也支持直接发链接，提交即自动入队并开始下载/重命名/上传）、`/status`、`/manual`（绑定 `ve-/vl-` 或交互搜索选季选集、重命名、重试、删文件）、`/pause`、`/resume`、`/clear`。
+    - 自动队列：`/dl`（也支持直接发链接，提交即自动入队并开始下载/重命名/上传）、`/sync`（扫描 `alistInboxUrl` 固定收件箱入队，支持 `/sync reset` 与定时轮询）、`/status`、`/manual`（绑定 `ve-/vl-` 或交互搜索选季选集、重命名、重试、删文件）、`/pause`、`/resume`、`/clear`。
     - 片单管理：`/watch`（全部/我的/已订阅筛选与翻页、片单详情、查看/移出/搜索添加视频、订阅/取消订阅、编辑名称/简介/标签/公开性、删除片单）、`/watchnew`、`/add`。
     - 认证与运维：`/login`（生成 `/callback/:uuid` 链接）、`/token`（自动删原消息并自检恢复队列）、`/check`、`/config`、`/id`、`/help`。
   - `scripts/check-all.mjs`：一键语法检查 + `check-rename.mjs` + `check-identify.mjs` + `check-server.mjs`。

@@ -25,11 +25,17 @@ export const DEFAULT_CONFIG = Object.freeze({
   telegramAllowedUserIds: [],
   telegramPollingEnabled: false,
   alistToken: "",
+  alistUsername: "",
+  alistPassword: "",
+  alistInboxUrl: "",
+  alistPollIntervalSec: 0,
+  alistDeleteAfterDownload: false,
   aria2DownloadDir: "data/aria2-downloads",
   aria2RpcUrl: "http://127.0.0.1:6800/jsonrpc",
   aria2RpcSecret: "",
   aria2AutoStart: true,
   aria2Executable: "aria2c",
+  aria2QuarkSplit: 8,
   qbittorrentUrl: "http://127.0.0.1:8080",
   qbittorrentUsername: "admin",
   qbittorrentPassword: "",
@@ -174,6 +180,10 @@ export function getPublicCallbackBaseUrl(cfg) {
 
 export function getAlistToken(cfg) {
   return String(process.env.ALIST_TOKEN || cfg.alistToken || "").trim();
+}
+
+export function getAlistInboxUrl(cfg) {
+  return String(process.env.ALIST_INBOX_URL || cfg.alistInboxUrl || "").trim();
 }
 
 export function resolveAria2DownloadDir(cfg) {

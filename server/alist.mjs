@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { basename, extname } from "node:path";
-import { UA } from "./config.mjs";
+import { basename, dirname, extname } from "node:path";
+import { DOWNLOAD_VIDEO_EXTS, UA, getAlistToken } from "./config.mjs";
 import { safeDownloadName } from "./rename.mjs";
 
 export const DIRECT_LINK_LIMIT = 2000;
 export const ALIST_LIST_LIMIT = 2000;
 const ALIST_PER_PAGE = 200;
-const ALIST_GUEST_TTL_MS = 30 * 60 * 1000;
+const ALIST_TOKEN_TTL_MS = 30 * 60 * 1000;
 
-const alistGuestTokenCache = new Map();
+// 按 base|username 缓存登录 JWT（支持账号密码或 guest 自动刷新）
+const alistAuthCache = new Map();
 
 export function guessDirectFileName(rawUrl, index = 0) {
   try {
@@ -77,12 +78,22 @@ function alistShareParts(rawUrl) {
   return { base, shareId, subPath: subPath.startsWith("/") ? subPath : "/" + subPath };
 }
 
-function buildPublicFileUrl(base, path) {
+export function parseOpenListDirUrl(rawUrl) {
+  const url = new URL(rawUrl);
+  const base = `${url.protocol}//${url.host}`;
+  const pathname = decodeURIComponent(url.pathname.replace(/\/+$/, ""));
+  const path = pathname.replace(/^\/d(?=\/|$)/, "") || "/";
+  return { base, path };
+}
+
+export function buildPublicFileUrl(base, path, sign = "") {
   const normalized = String(path || "/").replace(/^\/+/, "");
-  return `${base}/d/${normalized
+  const encoded = normalized
     .split("/")
     .map((part) => encodeURIComponent(part))
-    .join("/")}`;
+    .join("/");
+  const baseUrl = `${String(base || "").replace(/\/+$/, "")}/d/${encoded}`;
+  return sign ? `${baseUrl}?sign=${encodeURIComponent(sign)}` : baseUrl;
 }
 
 function getOpenListHeaders(token = "") {
@@ -93,28 +104,49 @@ function getOpenListHeaders(token = "") {
   return headers;
 }
 
-async function getAlistGuestToken(base, { forceRefresh = false } = {}) {
-  const cached = alistGuestTokenCache.get(base);
-  if (!forceRefresh && cached && Date.now() - cached.at < ALIST_GUEST_TTL_MS) {
+async function loginAlist(base, username, password, { forceRefresh = false } = {}) {
+  const cacheKey = `${base}|${username}`;
+  const cached = alistAuthCache.get(cacheKey);
+  if (!forceRefresh && cached && Date.now() - cached.at < ALIST_TOKEN_TTL_MS) {
     return cached.token;
   }
   try {
     const r = await fetch(`${base}/api/auth/login`, {
       method: "POST",
       headers: getOpenListHeaders(""),
-      body: JSON.stringify({ username: "guest", password: "" }),
+      body: JSON.stringify({ username, password }),
       signal: AbortSignal.timeout(10000),
     });
     const data = await r.json().catch(() => ({}));
     if (data?.code === 200 && data?.data?.token) {
-      alistGuestTokenCache.set(base, { token: data.data.token, at: Date.now() });
+      alistAuthCache.set(cacheKey, { token: data.data.token, at: Date.now() });
       return data.data.token;
     }
   } catch {
-    /* 匿名站点忽略 guest 登录失败 */
+    /* 忽略登录失败，后续走降级流程 */
   }
-  alistGuestTokenCache.delete(base);
+  alistAuthCache.delete(cacheKey);
   return "";
+}
+
+async function resolveAlistAuth(base, { token = "", username = "", password = "" } = {}, { forceRefresh = false } = {}) {
+  const manual = String(token || "").trim();
+  if (manual) return { authToken: manual, canRefresh: false };
+  const user = String(username || "").trim();
+  if (user) {
+    const jwt = await loginAlist(base, user, String(password || ""), { forceRefresh });
+    if (jwt) return { authToken: jwt, canRefresh: true };
+  }
+  const guest = await loginAlist(base, "guest", "", { forceRefresh });
+  return { authToken: guest, canRefresh: true };
+}
+
+export function getAlistAuthOptions(cfg = {}, tokenOverride = "") {
+  return {
+    token: String(tokenOverride || getAlistToken(cfg) || "").trim(),
+    username: String(process.env.ALIST_USERNAME || cfg.alistUsername || "").trim(),
+    password: String(process.env.ALIST_PASSWORD || cfg.alistPassword || "").trim(),
+  };
 }
 
 function isTokenExpiredResponse(status, data) {
@@ -128,6 +160,22 @@ function isListDirectory(item) {
 
 function getListItemUrl(item) {
   return item?.raw_url || item?.download_url || item?.url || "";
+}
+
+// 把 AList/OpenList fs/get 返回的 header（string 或 string[]）整理为 aria2 用的 ["Key: Value"] 数组
+export function normalizeAlistHeaders(rawHeader) {
+  if (!rawHeader || typeof rawHeader !== "object") return [];
+  const out = [];
+  for (const [key, val] of Object.entries(rawHeader)) {
+    const name = String(key || "").trim();
+    if (!name) continue;
+    const values = Array.isArray(val) ? val : [val];
+    for (const v of values) {
+      const clean = String(v ?? "").trim();
+      if (clean) out.push(`${name}: ${clean}`);
+    }
+  }
+  return out;
 }
 
 async function alistPublicList(base, shareId, path, password = "", token = "") {
@@ -159,10 +207,9 @@ async function alistPublicList(base, shareId, path, password = "", token = "") {
   return collected;
 }
 
-async function openListListPage(base, path, page, token = "", allowRefresh = true) {
+async function openListListPage(base, path, page, authOpts = {}, allowRefresh = true) {
   const payload = { path: path || "/", password: "", page, per_page: ALIST_PER_PAGE, refresh: false };
-  const manualToken = String(token || "").trim();
-  const authToken = manualToken || (await getAlistGuestToken(base));
+  const { authToken, canRefresh } = await resolveAlistAuth(base, authOpts);
   const endpoints = ["/api/fs/list", "/api/public/path"];
   const errors = [];
   let tokenExpired = false;
@@ -204,17 +251,17 @@ async function openListListPage(base, path, page, token = "", allowRefresh = tru
     errors.push(`${endpoint} 返回非列表格式`);
   }
 
-  if (tokenExpired && !manualToken && allowRefresh) {
-    await getAlistGuestToken(base, { forceRefresh: true });
-    return openListListPage(base, path, page, token, false);
+  if (tokenExpired && canRefresh && allowRefresh) {
+    await resolveAlistAuth(base, authOpts, { forceRefresh: true });
+    return openListListPage(base, path, page, authOpts, false);
   }
   throw new Error(`列表 API 全部失败：${errors.join(" | ")}`);
 }
 
-async function openListList(base, path, token = "") {
+async function openListList(base, path, authOpts = {}) {
   const collected = [];
   for (let page = 1; page <= 50; page++) {
-    const { content, total } = await openListListPage(base, path, page, token);
+    const { content, total } = await openListListPage(base, path, page, authOpts);
     collected.push(...content);
     if (content.length < ALIST_PER_PAGE || (total > 0 && collected.length >= total) || collected.length >= ALIST_LIST_LIMIT) {
       break;
@@ -223,10 +270,9 @@ async function openListList(base, path, token = "") {
   return collected;
 }
 
-async function openListGet(base, path, token = "", allowRefresh = true) {
+export async function openListGet(base, path, authOpts = {}, allowRefresh = true) {
   const payload = { path: path || "/", password: "" };
-  const manualToken = String(token || "").trim();
-  const authToken = manualToken || (await getAlistGuestToken(base));
+  const { authToken, canRefresh } = await resolveAlistAuth(base, authOpts);
   const endpoints = ["/api/fs/get", "/api/public/path"];
   const errors = [];
   let tokenExpired = false;
@@ -267,26 +313,66 @@ async function openListGet(base, path, token = "", allowRefresh = true) {
     errors.push(`${endpoint} 返回非对象格式`);
   }
 
-  if (tokenExpired && !manualToken && allowRefresh) {
-    await getAlistGuestToken(base, { forceRefresh: true });
-    return openListGet(base, path, token, false);
+  if (tokenExpired && canRefresh && allowRefresh) {
+    await resolveAlistAuth(base, authOpts, { forceRefresh: true });
+    return openListGet(base, path, authOpts, false);
   }
   throw new Error(`文件 API 全部失败：${errors.join(" | ")}`);
 }
 
-async function expandOpenListPath(base, path, token = "", depth = 0, acc = []) {
+// 轮到某项真正开始下载时，实时向 AList/OpenList 取新鲜 raw_url 与所需请求头（避免夸克签名直链过期和 403）
+export async function resolveFreshAlistDownload(base, alistPath, cfg = {}, fallbackUrl = "") {
+  const authOpts = getAlistAuthOptions(cfg);
+  try {
+    const info = await openListGet(base, alistPath, authOpts);
+    const raw = getListItemUrl(info);
+    const headers = normalizeAlistHeaders(info?.header);
+    if (raw) return { url: raw, headers };
+    const signedUrl = buildPublicFileUrl(base, alistPath, info?.sign || "");
+    return { url: signedUrl, headers };
+  } catch {
+    return { url: fallbackUrl || buildPublicFileUrl(base, alistPath), headers: [] };
+  }
+}
+
+export async function removeOpenListFile(base, alistPath, cfg = {}, allowRefresh = true) {
+  const authOpts = getAlistAuthOptions(cfg);
+  const { authToken, canRefresh } = await resolveAlistAuth(base, authOpts);
+  const normalized = "/" + String(alistPath || "").replace(/^\/+/, "");
+  const dir = dirname(normalized).replace(/\\/g, "/") || "/";
+  const name = basename(normalized);
+  if (!name) return false;
+  const r = await fetch(`${base}/api/fs/remove`, {
+    method: "POST",
+    headers: getOpenListHeaders(authToken),
+    body: JSON.stringify({ dir, names: [name] }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (isTokenExpiredResponse(r.status, data) && canRefresh && allowRefresh) {
+    await resolveAlistAuth(base, authOpts, { forceRefresh: true });
+    return removeOpenListFile(base, alistPath, cfg, false);
+  }
+  if (!r.ok || data?.code !== 200) {
+    throw new Error(data?.message || `AList 删除失败 HTTP ${r.status}`);
+  }
+  return true;
+}
+
+async function expandOpenListPath(base, path, authOpts = {}, depth = 0, acc = []) {
   if (depth > 6) return acc;
-  const content = await openListList(base, path, token);
+  const content = await openListList(base, path, authOpts);
   for (const item of content) {
     if (acc.length >= ALIST_LIST_LIMIT) break;
     const childPath = path === "/" ? "/" + item.name : path + "/" + item.name;
     if (isListDirectory(item)) {
-      await expandOpenListPath(base, childPath, token, depth + 1, acc);
+      await expandOpenListPath(base, childPath, authOpts, depth + 1, acc);
     } else if (item?.name) {
       acc.push({
         name: item.name,
         size: Number(item.size) || 0,
         path: childPath,
+        sign: String(item.sign || ""),
         rawUrl: getListItemUrl(item),
       });
     }
@@ -294,41 +380,19 @@ async function expandOpenListPath(base, path, token = "", depth = 0, acc = []) {
   return acc;
 }
 
-async function resolveOpenListDir(rawUrl, token = "") {
-  const url = new URL(rawUrl);
-  const base = `${url.protocol}//${url.host}`;
-  const pathname = decodeURIComponent(url.pathname.replace(/\/+$/, ""));
-  const path = pathname.replace(/^\/d(?=\/|$)/, "") || "/";
-  const items = await expandOpenListPath(base, path, token, 0, []);
-  const results = new Array(items.length);
-  let cursor = 0;
-  const workerCount = Math.min(5, items.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (cursor < items.length) {
-        const idx = cursor++;
-        const item = items[idx];
-        try {
-          const info = item.rawUrl ? null : await openListGet(base, item.path, token);
-          const raw = item.rawUrl || getListItemUrl(info);
-          results[idx] = {
-            url: raw || buildPublicFileUrl(base, item.path),
-            name: item.name,
-            size: item.size,
-            sourcePath: item.path,
-          };
-        } catch {
-          results[idx] = {
-            url: buildPublicFileUrl(base, item.path),
-            name: item.name,
-            size: item.size,
-            sourcePath: item.path,
-          };
-        }
-      }
-    })
-  );
-  return results.filter(Boolean);
+// 展开 OpenList/AList 目录：入队阶段仅记稳定的 alistBase + alistPath 与 /d/ 兜底链接，
+// 轮到该项下载时再实时调用 fs/get 拿新鲜 raw_url + header，防止整季排队期间夸克直链过期。
+async function resolveOpenListDir(rawUrl, authOpts = {}) {
+  const { base, path } = parseOpenListDirUrl(rawUrl);
+  const items = await expandOpenListPath(base, path, authOpts, 0, []);
+  return items.map((item) => ({
+    url: buildPublicFileUrl(base, item.path, item.sign),
+    name: item.name,
+    size: item.size,
+    sourcePath: item.path,
+    alistBase: base,
+    alistPath: item.path,
+  }));
 }
 
 async function expandAlistShare(parts, password, token, depth = 0, acc = []) {
@@ -350,16 +414,27 @@ async function expandAlistShare(parts, password, token, depth = 0, acc = []) {
   return acc;
 }
 
-export async function resolveAlistLinks(rawUrl, token = "") {
+export async function resolveAlistLinks(rawUrl, authOrToken = "") {
+  const authOpts = typeof authOrToken === "string" ? { token: authOrToken } : authOrToken || {};
   const parts = alistShareParts(rawUrl);
-  if (parts) return expandAlistShare(parts, "", token, 0, []);
-  return resolveOpenListDir(rawUrl, token);
+  if (parts) return expandAlistShare(parts, "", authOpts.token || "", 0, []);
+  return resolveOpenListDir(rawUrl, authOpts);
 }
 
-export async function normalizeDirectLinks(value, { alistToken = "", expandAlist = true } = {}) {
+// 扫描固定 AList 收件箱目录，仅返回视频文件（跳过宣传图/nfo/txt 等杂项）
+export async function listAlistInboxVideos(inboxUrl, cfg = {}) {
+  const url = String(inboxUrl || "").trim();
+  if (!url) throw new Error("未配置 alistInboxUrl");
+  const authOpts = getAlistAuthOptions(cfg);
+  const items = await resolveAlistLinks(url, authOpts);
+  return items.filter((item) => DOWNLOAD_VIDEO_EXTS.has(extname(item.name || "").toLowerCase()));
+}
+
+export async function normalizeDirectLinks(value, { alistToken = "", alistAuth = null, expandAlist = true } = {}) {
   let input = value;
   if (typeof input === "string") input = input.split(/\r?\n/);
   if (!Array.isArray(input)) input = [];
+  const authOpts = alistAuth || { token: alistToken };
   const links = [];
   const usedNames = new Map();
 
@@ -379,7 +454,7 @@ export async function normalizeDirectLinks(value, { alistToken = "", expandAlist
     if (expandAlist && downloader === "aria2" && isAlistShareUrl(rawUrl)) {
       let alistItems;
       try {
-        alistItems = await resolveAlistLinks(rawUrl, alistToken);
+        alistItems = await resolveAlistLinks(rawUrl, authOpts);
       } catch (e) {
         throw new Error(`解析 alist 目录失败：${e.message}`);
       }
@@ -400,6 +475,8 @@ export async function normalizeDirectLinks(value, { alistToken = "", expandAlist
           path: finalName,
           size: al.size || 0,
           sourcePath: al.sourcePath || "",
+          alistBase: al.alistBase || "",
+          alistPath: al.alistPath || "",
           downloader: itemDownloader,
         });
       }
@@ -430,6 +507,8 @@ export async function normalizeDirectLinks(value, { alistToken = "", expandAlist
       path: name,
       size: Number(item.size) || 0,
       sourcePath,
+      alistBase: item.alistBase || "",
+      alistPath: item.alistPath || "",
       downloader,
     });
     if (links.length >= DIRECT_LINK_LIMIT) break;

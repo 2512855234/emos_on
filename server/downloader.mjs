@@ -2,13 +2,20 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
-import { DIRECT_LINK_LIMIT, normalizeDirectLinks } from "./alist.mjs";
+import {
+  DIRECT_LINK_LIMIT,
+  getAlistAuthOptions,
+  listAlistInboxVideos,
+  normalizeDirectLinks,
+  removeOpenListFile,
+  resolveFreshAlistDownload,
+} from "./alist.mjs";
 import {
   DATA_DIR,
   DOWNLOAD_VIDEO_EXTS,
   ROOT,
   UA,
-  getAlistToken,
+  getAlistInboxUrl,
   isInsideDirectory,
   loadConfig,
   resolveAria2DownloadDir,
@@ -27,6 +34,8 @@ import {
 } from "./rename.mjs";
 
 const ARIA2_QUEUE_FILE = join(DATA_DIR, "aria2-queue.json");
+const ALIST_INBOX_SEEN_FILE = join(DATA_DIR, "alist-inbox-seen.json");
+const ALIST_INBOX_SEEN_MAX = 2000;
 const ARIA2_CACHE_EXT = ".aria2";
 const PERSIST_THROTTLE_MS = 5000;
 const MIN_SEASON_VIDEO_BYTES = 5 * 1024 * 1024; // 过滤种子内 <5MB 的 sample 宣传片
@@ -39,9 +48,17 @@ let aria2QueuePaused = false;
 let qbittorrentSession = { key: "", sid: "" };
 let lastPersistAt = 0;
 let onDownloadedFilesHook = null;
+let onInboxSyncedHook = null;
+let inboxSyncRunning = false;
+let inboxPollTimer = null;
+let inboxPollerStopped = false;
 
 export function setOnDownloadedFilesHook(fn) {
   onDownloadedFilesHook = typeof fn === "function" ? fn : null;
+}
+
+export function setOnInboxSyncedHook(fn) {
+  onInboxSyncedHook = typeof fn === "function" ? fn : null;
 }
 
 // ---------- aria2 RPC ----------
@@ -176,22 +193,46 @@ export async function ensureAria2(cfg = loadConfig()) {
   throw new Error("启动 aria2 失败：" + launchError);
 }
 
-function aria2DownloadOptions(filePath) {
+function isQuarkDownloadUrl(rawUrl) {
+  try {
+    return /(?:^|\.)(?:quark\.cn|uc\.cn|ucweb\.com)$/i.test(new URL(rawUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function buildAria2DownloadOptions(filePath, downloadUrl = "", extraHeaders = [], cfg = {}) {
+  const headers = Array.isArray(extraHeaders) ? extraHeaders.filter(Boolean) : [];
+  const hasHeader = (name) => headers.some((h) => h.toLowerCase().startsWith(name.toLowerCase() + ":"));
+  if (!hasHeader("User-Agent")) headers.push(`User-Agent: ${UA}`);
+  const isQuark = isQuarkDownloadUrl(downloadUrl);
+  if (isQuark && !hasHeader("Referer")) headers.push("Referer: https://pan.quark.cn/");
+
+  const quarkSplit = Math.max(1, Math.min(16, Number(cfg.aria2QuarkSplit) || 8));
+  const split = String(isQuark ? quarkSplit : 16);
+
   return {
     dir: dirname(filePath),
     out: basename(filePath),
-    header: [`User-Agent: ${UA}`],
+    header: headers,
     continue: "true",
     "allow-overwrite": "true",
     "auto-file-renaming": "false",
-    "max-connection-per-server": "16",
-    split: "16",
+    "max-connection-per-server": split,
+    split,
     "min-split-size": "10M",
   };
 }
 
 async function downloadDirectLink(cfg, item, filePath, onProgress, onState) {
-  const gid = await aria2Call(cfg, "addUri", [[item.url], aria2DownloadOptions(filePath)]);
+  let targetUrl = item.url;
+  let extraHeaders = [];
+  if (item.alistBase && item.alistPath) {
+    const resolved = await resolveFreshAlistDownload(item.alistBase, item.alistPath, cfg, item.url);
+    targetUrl = resolved.url;
+    extraHeaders = resolved.headers;
+  }
+  const gid = await aria2Call(cfg, "addUri", [[targetUrl], buildAria2DownloadOptions(filePath, targetUrl, extraHeaders, cfg)]);
   if (!gid) throw new Error("aria2 未返回下载 GID");
   onState?.({ downloader: "aria2", gid, status: "waiting", completedLength: 0, totalLength: 0, downloadSpeed: 0 });
   try {
@@ -569,6 +610,9 @@ function persistAria2Queue({ force = false } = {}) {
         name: item.name,
         path: item.path || item.name,
         sourcePath: item.sourcePath || "",
+        alistBase: item.alistBase || "",
+        alistPath: item.alistPath || "",
+        fromInbox: Boolean(item.fromInbox),
         downloader: item.downloader === "qbittorrent" ? "qbittorrent" : "aria2",
         qbittorrentHash: item.qbittorrentHash || "",
         status: item.status,
@@ -672,9 +716,9 @@ export function restoreDownloadQueue() {
   }
 }
 
-export async function enqueueDownloadLinks(rawInput) {
+export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {}) {
   const cfg = loadConfig();
-  const links = await normalizeDirectLinks(rawInput, { alistToken: getAlistToken(cfg), expandAlist: true });
+  const links = await normalizeDirectLinks(rawInput, { alistAuth: getAlistAuthOptions(cfg), expandAlist: !fromInbox });
   if (links.some((item) => item.downloader === "aria2")) await ensureAria2(cfg);
   if (links.some((item) => item.downloader === "qbittorrent")) await ensureQbittorrent(cfg);
 
@@ -716,6 +760,9 @@ export async function enqueueDownloadLinks(rawInput) {
       name: item.name,
       path: item.path || item.name,
       sourcePath: item.sourcePath || "",
+      alistBase: item.alistBase || "",
+      alistPath: item.alistPath || "",
+      fromInbox: Boolean(fromInbox || item.fromInbox),
       downloader: item.downloader === "qbittorrent" ? "qbittorrent" : "aria2",
       qbittorrentHash: "",
       order: aria2Task.queue.length + 1,
@@ -915,6 +962,11 @@ async function runDownloadQueue(taskId) {
             name: finalPaths.length > 1 ? `${activeItem.name} (${finalPaths.length} 个视频)` : basename(primaryPath),
             path: basename(primaryPath),
           });
+          if (activeItem.fromInbox && freshCfg.alistDeleteAfterDownload === true && activeItem.alistBase && activeItem.alistPath) {
+            removeOpenListFile(activeItem.alistBase, activeItem.alistPath, freshCfg).catch((err) => {
+              console.error(`删除 AList 收件箱文件失败 (${activeItem.alistPath}):`, err.message);
+            });
+          }
           if (onDownloadedFilesHook) {
             const entries = finalPaths.map((p) => ({
               relativePath: relative(outputDir, p).replace(/\\/g, "/"),
@@ -955,7 +1007,110 @@ async function runDownloadQueue(taskId) {
   }
 }
 
+// ---------- AList 固定收件箱同步（方案 2） ----------
+
+function loadInboxSeenSet() {
+  try {
+    if (!existsSync(ALIST_INBOX_SEEN_FILE)) return [];
+    const raw = JSON.parse(readFileSync(ALIST_INBOX_SEEN_FILE, "utf8").replace(/^\uFEFF/, ""));
+    return Array.isArray(raw) ? raw.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveInboxSeenList(list) {
+  try {
+    const trimmed = list.slice(-ALIST_INBOX_SEEN_MAX);
+    writeJsonAtomic(ALIST_INBOX_SEEN_FILE, trimmed);
+  } catch (e) {
+    console.error("保存 AList 收件箱去重记录失败:", e.message);
+  }
+}
+
+export function resetAlistInboxSeen() {
+  saveInboxSeenList([]);
+}
+
+function inboxItemKey(item) {
+  return `${String(item.alistPath || item.sourcePath || item.url).toLowerCase()}|${Number(item.size || 0)}`;
+}
+
+export async function syncAlistInbox({ fromPoller = false } = {}) {
+  const cfg = loadConfig();
+  const inboxUrl = getAlistInboxUrl(cfg);
+  if (!inboxUrl) {
+    if (fromPoller) return { configured: false, total: 0, added: 0, skipped: 0, items: [] };
+    throw new Error("未配置 alistInboxUrl，请先在 server/config.json 中填写 AList 收件箱目录地址");
+  }
+  if (inboxSyncRunning) {
+    return { configured: true, busy: true, total: 0, added: 0, skipped: 0, items: [] };
+  }
+  inboxSyncRunning = true;
+  try {
+    const videos = await listAlistInboxVideos(inboxUrl, cfg);
+    if (!videos.length) return { configured: true, total: 0, added: 0, skipped: 0, items: [] };
+
+    const seenList = loadInboxSeenSet();
+    const seenSet = new Set(seenList);
+    const fresh = videos.filter((item) => !seenSet.has(inboxItemKey(item)));
+    if (!fresh.length) {
+      return { configured: true, total: videos.length, added: 0, skipped: videos.length, items: [] };
+    }
+
+    const res = await enqueueDownloadLinks(fresh, { fromInbox: true });
+    for (const item of fresh) {
+      const k = inboxItemKey(item);
+      if (!seenSet.has(k)) {
+        seenSet.add(k);
+        seenList.push(k);
+      }
+    }
+    saveInboxSeenList(seenList);
+
+    if (fromPoller && res.added > 0 && onInboxSyncedHook) {
+      Promise.resolve(onInboxSyncedHook({ added: res.added, items: fresh })).catch(() => {});
+    }
+    return { configured: true, total: videos.length, added: res.added, skipped: videos.length - res.added, items: fresh };
+  } finally {
+    inboxSyncRunning = false;
+  }
+}
+
+export function startAlistInboxPoller() {
+  inboxPollerStopped = false;
+  clearTimeout(inboxPollTimer);
+  const scheduleNext = () => {
+    if (inboxPollerStopped) return;
+    const cfg = loadConfig();
+    const intervalSec = Number(cfg.alistPollIntervalSec || 0);
+    const inboxUrl = getAlistInboxUrl(cfg);
+    const delayMs = inboxUrl && intervalSec >= 30 ? intervalSec * 1000 : 60 * 1000;
+    inboxPollTimer = setTimeout(async () => {
+      if (inboxPollerStopped) return;
+      const freshCfg = loadConfig();
+      if (getAlistInboxUrl(freshCfg) && Number(freshCfg.alistPollIntervalSec || 0) >= 30) {
+        try {
+          await syncAlistInbox({ fromPoller: true });
+        } catch (e) {
+          console.error("AList 收件箱自动同步失败:", e.message);
+        }
+      }
+      scheduleNext();
+    }, delayMs);
+    inboxPollTimer.unref?.();
+  };
+  scheduleNext();
+}
+
+export function stopAlistInboxPoller() {
+  inboxPollerStopped = true;
+  clearTimeout(inboxPollTimer);
+  inboxPollTimer = null;
+}
+
 export function shutdownDownloader() {
+  stopAlistInboxPoller();
   aria2QueuePaused = true;
   persistAria2Queue({ force: true });
   if (aria2Process && !aria2Process.killed) {
