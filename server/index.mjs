@@ -29,7 +29,7 @@ migrateLegacyToken();
 // 下载完成后自动加入上传队列（重命名/补全已在下载完成后执行 → 自动识别 → 串行上传 → 清理）
 setOnDownloadedFilesHook((files) => {
   for (const file of files) {
-    addUploadQueueItem(file.relativePath, file.name);
+    addUploadQueueItem(file.relativePath, file.name, file);
   }
   runUploadQueue();
 });

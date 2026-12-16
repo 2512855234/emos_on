@@ -74,16 +74,31 @@ export function restoreUploadQueue() {
   }
 }
 
-export function addUploadQueueItem(relativePath, name) {
+export function addUploadQueueItem(relativePath, name, meta = {}) {
   const normalized = String(relativePath || "").replace(/\\/g, "/");
   const key = normalized.toLowerCase();
   if (!key) return null;
   const existing = uploadQueue.items.find((i) => i.relativePath.toLowerCase() === key && i.stage !== "done");
-  if (existing) return existing;
+  if (existing) {
+    if (meta && typeof meta === "object") {
+      if (meta.sourcePath && !existing.sourcePath) existing.sourcePath = String(meta.sourcePath);
+      if (meta.originalName && !existing.originalName) existing.originalName = String(meta.originalName);
+      if (meta.quarkTitle && !existing.quarkTitle) existing.quarkTitle = String(meta.quarkTitle);
+      if (Number(meta.tmdbId) > 0 && !existing.tmdbId) existing.tmdbId = Number(meta.tmdbId);
+      if (meta.mediaType && !existing.mediaType) existing.mediaType = String(meta.mediaType);
+      saveUploadQueue();
+    }
+    return existing;
+  }
   const item = {
     id: randomUUID(),
     relativePath: normalized,
     name: name || basename(normalized),
+    sourcePath: String(meta?.sourcePath || ""),
+    originalName: String(meta?.originalName || ""),
+    quarkTitle: String(meta?.quarkTitle || ""),
+    tmdbId: Number(meta?.tmdbId) > 0 ? Number(meta.tmdbId) : null,
+    mediaType: String(meta?.mediaType || ""),
     stage: "pending_identify",
     target: null,
     error: "",
@@ -116,10 +131,11 @@ export function getUploadQueuePublic() {
           progress: currentUploadProgress.itemId === activeItem.id ? currentUploadProgress.progress : 0,
         }
       : null,
-    items: uploadQueue.items.map(({ id, relativePath, name, stage, target, error, updatedAt }) => ({
+    items: uploadQueue.items.map(({ id, relativePath, name, sourcePath, stage, target, error, updatedAt }) => ({
       id,
       relativePath,
       name,
+      sourcePath: sourcePath || "",
       stage,
       target,
       error,
@@ -229,6 +245,8 @@ export function renameUploadQueueItem(id, newName) {
   setItemStage(item, "pending_identify", {
     relativePath: nextRel,
     name: basename(nextPath),
+    tmdbId: null,
+    mediaType: "",
     target: null,
     error: "",
   });
@@ -313,11 +331,22 @@ export async function runUploadQueue() {
       const toIdentify = uploadQueue.items.find((i) => i.stage === "pending_identify");
       if (toIdentify) {
         try {
-          const target = await identifier.identifyFile(cfg, toIdentify.relativePath || toIdentify.name);
+          const context = {
+            sourcePath: toIdentify.sourcePath || "",
+            originalName: toIdentify.originalName || "",
+            quarkTitle: toIdentify.quarkTitle || "",
+            tmdbId: toIdentify.tmdbId || null,
+            mediaType: toIdentify.mediaType || "",
+          };
+          const { target, reason } = await identifier.identifyFileDetailed(
+            cfg,
+            toIdentify.relativePath || toIdentify.name,
+            context
+          );
           if (target) {
             setItemStage(toIdentify, "identified", { target, error: "" });
           } else {
-            setItemStage(toIdentify, "needs_manual", { error: "未能自动识别上传目标" });
+            setItemStage(toIdentify, "needs_manual", { error: reason || "未能自动识别上传目标" });
             batch.manual++;
           }
         } catch (e) {

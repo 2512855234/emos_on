@@ -58,34 +58,77 @@ export function normalizeSearchQuery(value) {
   return t.replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-// 在 TMDb 搜索结果里挑最佳匹配：优先精确等于查询词的结果，否则取投票数最高的
-function pickBestMatch(results, query, type) {
+function normalizeForMatch(value) {
+  return String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+// 在 TMDb 搜索结果里挑最佳匹配：综合标题/原名精确匹配、年份匹配与投票数
+function pickBestMatch(results, query, type, targetYear = null) {
   const list = Array.isArray(results) ? results : [];
   if (!list.length) return null;
   const normalizedQuery = normalizeSearchQuery(query).toLowerCase();
-  const exact = list.find((item) => {
-    const name = String(item.title || item.name || "").toLowerCase();
-    return name === normalizedQuery || name.replace(/\s+/g, "") === normalizedQuery.replace(/\s+/g, "");
-  });
-  if (exact) return exact;
-  const rated = list.filter((item) => item.vote_count > 0).sort((a, b) => b.vote_count - a.vote_count);
-  if (rated.length) return rated[0];
-  return list[0];
+  const compactQuery = normalizeForMatch(query);
+  const yearNum = Number(targetYear) || null;
+
+  let best = null;
+  let bestScore = -Infinity;
+  for (const item of list) {
+    const title = String(item.title || item.name || "").trim();
+    const origTitle = String(item.original_title || item.original_name || "").trim();
+    const itemYear = Number(String(item.release_date || item.first_air_date || "").slice(0, 4)) || null;
+
+    let score = 0;
+    const titleLower = title.toLowerCase();
+    const origLower = origTitle.toLowerCase();
+    const titleCompact = normalizeForMatch(title);
+    const origCompact = normalizeForMatch(origTitle);
+
+    if (titleLower === normalizedQuery || (compactQuery && titleCompact === compactQuery)) score += 100;
+    else if (origLower === normalizedQuery || (compactQuery && origCompact === compactQuery)) score += 95;
+    else if (compactQuery && (titleCompact.includes(compactQuery) || origCompact.includes(compactQuery))) score += 30;
+
+    if (yearNum && itemYear) {
+      const diff = Math.abs(yearNum - itemYear);
+      if (diff === 0) score += 50;
+      else if (diff === 1) score += 20;
+      else if (type === "movie") score -= 40;
+      else if (itemYear > yearNum + 1) score -= 40;
+    }
+
+    const votes = Number(item.vote_count || 0);
+    if (votes > 0) score += Math.min(12, Math.log10(1 + votes) * 3);
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best || list[0];
 }
 
 // 搜索电视剧并按季集补集标题
-async function searchEpisode(cfg, query, season, episode) {
+async function searchEpisode(cfg, query, season, episode, year = null) {
   const lang = getTmdbLanguage(cfg);
-  const cacheKey = `tv:${lang}:${normalizeSearchQuery(query).toLowerCase()}`;
+  const cleanQuery = normalizeSearchQuery(query);
+  const searchYear = Number(season) === 1 && Number(year) >= 1900 ? Number(year) : null;
+  const cacheKey = `tv:${lang}:${cleanQuery.toLowerCase()}:${searchYear || ""}`;
   let data = tmdbCacheGet(cacheKey);
   if (!data) {
-    data = await tmdbJson(cfg, "/search/tv", { query: normalizeSearchQuery(query) });
+    const params = { query: cleanQuery };
+    if (searchYear) params.first_air_date_year = searchYear;
+    data = await tmdbJson(cfg, "/search/tv", params);
+    if (searchYear && (!Array.isArray(data?.results) || !data.results.length)) {
+      data = await tmdbJson(cfg, "/search/tv", { query: cleanQuery });
+    }
     tmdbCacheSet(cacheKey, data);
   }
-  const show = pickBestMatch(data?.results, query, "tv");
+  const show = pickBestMatch(data?.results, cleanQuery, "tv", year);
   if (!show) return null;
   const result = {
-    series: String(show.name || show.original_name || "").trim() || query,
+    tmdbId: Number(show.id) || null,
+    mediaType: "tv",
+    series: String(show.name || show.original_name || "").trim() || cleanQuery,
+    originalTitle: String(show.original_name || "").trim(),
     title: "",
     year: String(show.first_air_date || "").slice(0, 4),
   };
@@ -106,37 +149,67 @@ async function searchEpisode(cfg, query, season, episode) {
 }
 
 // 搜索电影
-async function searchMovie(cfg, query) {
+async function searchMovie(cfg, query, year = null) {
   const lang = getTmdbLanguage(cfg);
-  const cacheKey = `movie:${lang}:${normalizeSearchQuery(query).toLowerCase()}`;
+  const cleanQuery = normalizeSearchQuery(query);
+  const searchYear = Number(year) >= 1900 ? Number(year) : null;
+  const cacheKey = `movie:${lang}:${cleanQuery.toLowerCase()}:${searchYear || ""}`;
   let data = tmdbCacheGet(cacheKey);
   if (!data) {
-    data = await tmdbJson(cfg, "/search/movie", { query: normalizeSearchQuery(query) });
+    const params = { query: cleanQuery };
+    if (searchYear) params.year = searchYear;
+    data = await tmdbJson(cfg, "/search/movie", params);
+    if (searchYear && (!Array.isArray(data?.results) || !data.results.length)) {
+      data = await tmdbJson(cfg, "/search/movie", { query: cleanQuery });
+    }
     tmdbCacheSet(cacheKey, data);
   }
-  const movie = pickBestMatch(data?.results, query, "movie");
+  const movie = pickBestMatch(data?.results, cleanQuery, "movie", year);
   if (!movie) return null;
+  const title = String(movie.title || movie.original_title || "").trim() || cleanQuery;
   return {
-    series: String(movie.title || movie.original_title || "").trim() || query,
-    name: String(movie.title || movie.original_title || "").trim() || query,
+    tmdbId: Number(movie.id) || null,
+    mediaType: "movie",
+    series: title,
+    name: title,
+    originalTitle: String(movie.original_title || "").trim(),
     title: "",
     year: String(movie.release_date || "").slice(0, 4),
   };
 }
 
-// 入口：根据本地解析出的 parsed（含 searchTitle / season / episode）联网补全。
-// 返回 { series, name?, title, year } 或 null。任何异常都返回 null，绝不抛出。
+// 入口：根据本地解析出的 parsed（含 searchTitle / searchTitles / season / episode / year）联网补全。
+// 返回 { tmdbId, mediaType, series, name?, originalTitle, title, year } 或 null。任何异常都返回 null，绝不抛出。
 export async function enrichMediaMetadata(cfg, parsed = {}) {
   try {
-    const query = normalizeSearchQuery(parsed.searchTitle || parsed.series || parsed.name);
-    if (!query) return null;
+    const rawList = Array.isArray(parsed.searchTitles) && parsed.searchTitles.length
+      ? parsed.searchTitles
+      : [parsed.searchTitle || parsed.series || parsed.name];
+    const queries = [];
+    const seen = new Set();
+    for (const item of rawList) {
+      const q = normalizeSearchQuery(item);
+      if (!q) continue;
+      const key = q.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      queries.push(q);
+    }
+    if (!queries.length) return null;
+
     const season = Number(parsed.season);
     const episode = Number(parsed.episode);
-    const hasEpisode = Number.isFinite(season) && Number.isFinite(episode);
-    if (hasEpisode) {
-      return await searchEpisode(cfg, query, season, episode);
+    const year = Number(parsed.year) || null;
+    const hasEpisode = parsed.episode != null && Number.isFinite(episode) && episode > 0;
+    const effectiveSeason = Number.isFinite(season) && season > 0 ? season : 1;
+
+    for (const query of queries.slice(0, 3)) {
+      const res = hasEpisode
+        ? await searchEpisode(cfg, query, effectiveSeason, episode, year)
+        : await searchMovie(cfg, query, year);
+      if (res) return res;
     }
-    return await searchMovie(cfg, query);
+    return null;
   } catch {
     return null;
   }
@@ -151,6 +224,7 @@ export function applyEnrichedToTemplate(cfg, parsed, template, options = {}) {
     year: parsed.year || "",
     season: parsed.season || 1,
     episode: parsed.episode || 1,
+    resolution: parsed.resolution || "",
     quality: parsed.quality || "",
     group: parsed.group || "",
     container: parsed.container || "",

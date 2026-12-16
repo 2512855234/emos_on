@@ -475,6 +475,7 @@ export async function normalizeDirectLinks(
         sourcePath: al.sourcePath || "",
         alistBase: al.alistBase || "",
         alistPath: al.alistPath || "",
+        quarkTitle: al.quarkTitle || "",
         fromInbox: Boolean(al.fromInbox),
         downloader: itemDownloader,
       });
@@ -543,6 +544,7 @@ export async function normalizeDirectLinks(
       sourcePath,
       alistBase: item.alistBase || "",
       alistPath: item.alistPath || "",
+      quarkTitle: item.quarkTitle || "",
       fromInbox: Boolean(item.fromInbox),
       downloader,
     });

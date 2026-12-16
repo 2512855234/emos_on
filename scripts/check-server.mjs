@@ -64,12 +64,26 @@ try {
   rmSync(tmpDir, { recursive: true, force: true });
 }
 
-// 4. TMDb 语言读取 aria2RenameLanguage（拦截 global.fetch 验证请求参数）
+// 4. TMDb 语言读取 aria2RenameLanguage 与 tmdbId/年份返回（拦截 global.fetch 验证请求参数）
 const origFetch = globalThis.fetch;
 let capturedLang = "";
+let capturedYear = "";
 globalThis.fetch = async (url) => {
   const u = new URL(String(url));
   capturedLang = u.searchParams.get("language") || "";
+  if (u.pathname.endsWith("/search/movie")) {
+    capturedYear = u.searchParams.get("year") || "";
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        results: [
+          { id: 1483525, title: "可能的爱", original_title: "가능한 사랑", release_date: "2026-09-23", vote_count: 0 },
+          { id: 999, title: "Other Love", original_title: "Other Love", release_date: "2010-01-01", vote_count: 200 },
+        ],
+      }),
+    };
+  }
   return {
     ok: true,
     status: 200,
@@ -77,11 +91,18 @@ globalThis.fetch = async (url) => {
   };
 };
 try {
-  await enrichMediaMetadata(
+  const tvEnriched = await enrichMediaMetadata(
     { tmdbApiKey: "dummy-key", aria2RenameLanguage: "en-US" },
     { searchTitle: "Show EN", season: 1, episode: 1 }
   );
   check("TMDb 补全正确读取 aria2RenameLanguage", capturedLang, "en-US");
+  check("TMDb 剧集补全返回 tmdbId 与 mediaType", `${tvEnriched?.mediaType}:${tvEnriched?.tmdbId}`, "tv:1");
+
+  const movieEnriched = await enrichMediaMetadata(
+    { tmdbApiKey: "dummy-key", aria2RenameLanguage: "zh-CN" },
+    { searchTitle: "Possible Love", year: 2026 }
+  );
+  check("TMDb 电影补全透传 year 并优先命中同年影片", `${capturedYear}:${movieEnriched?.tmdbId}:${movieEnriched?.name}`, "2026:1483525:可能的爱");
 } finally {
   globalThis.fetch = origFetch;
 }

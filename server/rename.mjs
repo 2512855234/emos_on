@@ -15,10 +15,10 @@ export function sanitizeMediaStem(value) {
 
 export function extractMediaResolution(text) {
   const raw = String(text || "");
-  const match = raw.match(/\b(4320|2160|1440|1080|720|576|540|480)p\b/i);
+  const match = raw.match(/(?<![A-Za-z0-9])(4320|2160|1440|1080|720|576|540|480)p(?![A-Za-z0-9])/i);
   if (match) return `${Number(match[1])}p`;
-  if (/\b8k\b/i.test(raw)) return "4320p";
-  if (/\b(?:4k|uhd)\b/i.test(raw)) return "2160p";
+  if (/(?<![A-Za-z0-9])8k(?![A-Za-z0-9])/i.test(raw)) return "4320p";
+  if (/(?<![A-Za-z0-9])(?:4k|uhd)(?![A-Za-z0-9])/i.test(raw)) return "2160p";
   return "";
 }
 
@@ -27,14 +27,14 @@ export function extractMediaKeywords(text) {
   const raw = String(text || "");
   if (!raw) return "";
   const patterns = [
-    /(?:[^a-zA-Z0-9]|^)(2160p|4K|UHD|FHD|1080p|720p|480p|360p|240p|Ma10p)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(Dolby[ .]?Vision|HDR10\+?|HDR|SDR)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(Netflix|NF|Disney\+|HBO[ .]?Max|HBO|Amazon|AMZN|Prime|Apple[ .]?TV\+|iTunes)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(BDRip|BluRay|DVDRip|WEB-DL|WEBRip|WEBDL|HDTV|REMUX|WEB|BD|DVD)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(x265|x264|H265|H264|HEVC|AVC|MPEG4|10bit|8bit)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(DTS-HD|DTSHD|DTS[ .]?HD[ .]?MA|TrueHD|Atmos|DDP|DTS|AAC|AC3|FLAC|EAC3)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(REPACK|PROPER|INTERNAL|LIMITED|UNCUT|EXTENDED|UNCENSORED|UNRATED)(?:[^a-zA-Z0-9]|$)/gi,
-    /(?:[^a-zA-Z0-9]|^)(CHS|CHT|ENG|\u53cc\u8bed|\u5b57\u5e55|\u4e2d\u5b57|\u82f1\u5b57)(?:[^a-zA-Z0-9]|$)/gi,
+    /(?<![a-zA-Z0-9])(2160p|4K|UHD|FHD|1080p|720p|480p|360p|240p|Ma10p)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(Dolby[ .]?Vision|DoVi|DV|HDR10\+?|HDR|SDR)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(Netflix|NF|Disney\+|DSNP|HBO[ .]?Max|HMAX|HBO|Amazon|AMZN|Prime|Apple[ .]?TV\+|ATVP|iTunes)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(BDRip|BluRay|DVDRip|WEB-DL|WEBRip|WEBDL|HDTV|REMUX|WEB|BD|DVD)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(x265|x264|H\.?265|H\.?264|HEVC|AVC|AV1|MPEG4|10bit|8bit)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(DTS-HD|DTSHD|DTS[ .]?HD[ .]?MA|TrueHD|Atmos|DDP\d\.\d|DDP|DTS|AAC|AC3|FLAC|EAC3)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(REPACK|PROPER|INTERNAL|LIMITED|UNCUT|EXTENDED|UNCENSORED|UNRATED|DUAL)(?![a-zA-Z0-9])/gi,
+    /(?<![a-zA-Z0-9])(CHS|CHT|ENG|\u53cc\u8bed|\u5b57\u5e55|\u4e2d\u5b57|\u82f1\u5b57)(?![a-zA-Z0-9])/gi,
   ];
   const matches = [];
   for (const pattern of patterns) {
@@ -67,7 +67,7 @@ export function extractReleaseGroup(text) {
   const tail = raw.match(/[-_]([A-Za-z][A-Za-z0-9]{1,30})$/);
   if (tail) {
     const group = tail[1];
-    if (!/^(?:web|webdl|webrip|bluray|bdrip|hdtv|remux|repack|proper|internal|chs|cht|eng|dts|aac|ac3|flac|hdr|sdr|dl|hd|uhd|p)$/i.test(group)) return group;
+    if (!/^(?:web|webdl|webrip|bluray|bdrip|hdtv|remux|repack|proper|internal|chs|cht|eng|dts|aac|ac3|flac|hdr|sdr|dl|hd|uhd|p|dual|atmos|hevc|avc|av1|dovi|dv)$/i.test(group)) return group;
   }
   return "";
 }
@@ -93,52 +93,289 @@ export function parseChineseNumber(value) {
   return number || null;
 }
 
+const CN_NUM_CLASS = "[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\\d]{1,4}";
+const EPISODE_MARKER_PATTERNS = [
+  /(?<![A-Za-z0-9])S0*(\d{1,2})[\s._-]*E(?:P)?0*(\d{1,4})(?![A-Za-z0-9])/i,
+  /(?<![A-Za-z0-9])0*(\d{1,2})x0*(\d{1,4})(?![A-Za-z0-9])/i,
+  /(?<![A-Za-z0-9])Season[\s._-]*0*(\d{1,2})[\s._-]*(?:Episode|Ep|E)[\s._-]*0*(\d{1,4})(?![A-Za-z0-9])/i,
+  new RegExp(`\u7b2c\\s*(${CN_NUM_CLASS})\\s*[\u5b63\u90e8]\\s*\u7b2c?\\s*0*(\\d{1,4})\\s*[\u96c6\u8bdd\u8a71]`, "i"),
+];
+const SEASON_ONLY_RE = new RegExp(
+  `(?:(?<![A-Za-z0-9])S0*(\\d{1,2})(?![A-Za-z0-9])|(?<![A-Za-z0-9])Season[\\s._-]*0*(\\d{1,2})(?![A-Za-z0-9])|\u7b2c\\s*(${CN_NUM_CLASS})\\s*[\u5b63\u90e8])`,
+  "i"
+);
+// 裸 E 要求紧跟数字（如 E05），避免把 "WALL-E 2008" 误判为第 2008 集
+const EPISODE_ONLY_RE = /(?:(?<![A-Za-z0-9])(?:Episode|Ep)[\s._-]*0*(\d{1,4})(?![A-Za-z0-9])|(?<![A-Za-z0-9])E0*(\d{1,4})(?![A-Za-z0-9])|\u7b2c?\s*0*(\d{1,4})\s*[\u96c6\u8bdd\u8a71])/i;
+const DIRECT_TARGET_RE = /(?<![A-Za-z0-9])(vl|ve|vp)[-_ ]?(\d+)(?![A-Za-z0-9])/i;
+const TMDB_TAG_PATTERNS = [
+  /\{tmdb[-_:= ]?(\d+)\}/i,
+  /\[tmdb(?:id)?[-_:= ]?(\d+)\]/i,
+  /(?<![A-Za-z0-9])tmdbid[-_:= ]?(\d+)(?![A-Za-z0-9])/i,
+];
+const TECH_CUT_RE =
+  /(?<![A-Za-z0-9])(?:4320p|2160p|1440p|1080p|720p|576p|540p|480p|8k|4k|uhd|fhd|web(?:-?dl)?|webrip|webdl|bluray|bdrip|hdrip|remux|hdtv|x26[45]|h\.?26[45]|hevc|avc|av1|ddp(?:\d\.\d)?|eac3|ac3|aac|dts(?:-?hd)?|truehd|atmos|flac|hdr(?:10\+?)?|dovi|dolby|dv|sdr|10bit|8bit|nf|netflix|amzn|dsnp|atvp|hmax|dual|multi|proper|repack|imax|60fps|120fps|chs|cht|gb|big5)(?![A-Za-z0-9])/i;
+const CJK_TECH_CUT_RE =
+  /(?:\u56fd\u97e9|\u56fd\u7ca4|\u56fd\u82f1|\u56fd\u65e5|\u56fd\u8bed|\u7ca4\u8bed|\u53cc\u8bed|\u4e2d\u82f1|\u4e2d\u5b57|\u7b80\u7e41|\u7b80\u4f53|\u7e41\u4f53|\u5185\u5c01|\u7279\u6548\u5b57\u5e55|\u5b98\u8bd1|\u9ad8\u7801|\u539f\u76d8|\u675c\u6bd4\u89c6\u754c|\u65e0\u5220\u51cf|\u672a\u5220\u51cf|\u5168\d+\u96c6)/;
+
+const GENERIC_DIR_NAMES = new Set([
+  "d", "p", "s", "share", "inbox", "downloads", "download", "aria2-downloads", "aria2",
+  "qbittorrent", "pt", "bt", "temp", "tmp", "media", "video", "videos", "movie", "movies",
+  "film", "films", "tv", "tvshows", "tvshow", "series", "drama", "dramas", "anime", "show", "shows",
+  "alist", "openlist", "quark", "quark_dl", "quarkdl", "baidu", "aliyun", "aliyundrive",
+  "115", "xunlei", "pikpak", "onedrive", "gdrive", "local", "data", "dir", "files", "storage", "root",
+  "sp", "special", "specials", "ova", "oad", "extra", "extras", "bonus", "sample", "samples",
+  "bdmv", "remux", "bluray", "web-dl", "webdl", "4k", "8k", "uhd", "fhd", "hdr", "dv",
+  "\u5938\u514b", "\u5938\u514b\u7f51\u76d8", "\u6536\u4ef6\u7bb1", "\u4e0b\u8f7d", "\u7535\u5f71",
+  "\u7535\u89c6\u5267", "\u5267\u96c6", "\u7f8e\u5267", "\u82f1\u5267", "\u65e5\u5267", "\u97e9\u5267",
+  "\u56fd\u4ea7\u5267", "\u6e2f\u5267", "\u53f0\u5267", "\u52a8\u6f2b", "\u52a8\u753b", "\u756a\u5267",
+  "\u7efc\u827a", "\u7eaa\u5f55\u7247", "\u5408\u96c6", "\u672a\u5206\u7c7b", "\u767e\u5ea6",
+  "\u767e\u5ea6\u7f51\u76d8", "\u963f\u91cc", "\u963f\u91cc\u4e91\u76d8", "\u8fc5\u96f7",
+  "\u9ad8\u7801", "\u539f\u76d8", "\u56fd\u8bed", "\u7ca4\u8bed", "\u4e2d\u5b57", "\u53cc\u8bed", "\u5b57\u5e55",
+]);
+
+export function hasCjkText(value) {
+  return /[\u4e00-\u9fff]/.test(String(value || ""));
+}
+
+export function hasDirectTargetTag(text) {
+  return DIRECT_TARGET_RE.test(String(text || ""));
+}
+
+export function extractTmdbId(text) {
+  const raw = String(text || "");
+  for (const pattern of TMDB_TAG_PATTERNS) {
+    const m = raw.match(pattern);
+    if (m) {
+      const id = Number(m[1]);
+      if (Number.isFinite(id) && id > 0) return id;
+    }
+  }
+  return null;
+}
+
+export function extractMediaYear(text) {
+  const raw = String(text || "");
+  if (!raw) return null;
+  const bracketed = [...raw.matchAll(/[(（\[]((?:19|20)\d{2})[)）\]]/g)];
+  if (bracketed.length) return Number(bracketed.at(-1)[1]);
+  const delimited = [...raw.matchAll(/(?:^|[^A-Za-z0-9])((?:19|20)\d{2})(?![A-Za-z0-9])/g)];
+  if (!delimited.length) return null;
+  // 若有多个年份（如 1917.2019.1080p），取最后一个非纯标题年份
+  return Number(delimited.at(-1)[1]);
+}
+
 export function parseMediaEpisode(text) {
   const source = String(text || "");
-  const patterns = [
-    /\bS0*(\d{1,2})\s*E0*(\d{1,4})\b/i,
-    /\b0*(\d{1,2})x0*(\d{1,4})\b/i,
-    /\bSeason\s*0*(\d{1,2})\s*(?:Episode|Ep|E)\s*0*(\d{1,4})\b/i,
-    /\u7b2c\s*([\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\d]{1,4})\s*[\u5b63\u90e8]\s*\u7b2c?\s*0*(\d{1,4})\s*[\u96c6\u8bdd\u8a71]/i,
-  ];
-  for (const pattern of patterns) {
+  for (const pattern of EPISODE_MARKER_PATTERNS) {
     const match = source.match(pattern);
     if (!match) continue;
     const season = parseChineseNumber(match[1]);
     const episode = Number(match[2]);
     if (Number.isFinite(season) && Number.isFinite(episode)) return { season, episode };
   }
-  const seasonMatch = source.match(/(?:\bS0*(\d{1,2})\b|\bSeason\s*0*(\d{1,2})\b|\u7b2c\s*([\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\d]{1,4})\s*[\u5b63\u90e8])/i);
-  const episodeMatch = source.match(/(?:\b(?:Episode|Ep|E)\s*0*(\d{1,4})\b|\u7b2c?\s*0*(\d{1,4})\s*[\u96c6\u8bdd\u8a71])/i);
+  const seasonMatch = source.match(SEASON_ONLY_RE);
+  const episodeMatch = source.match(EPISODE_ONLY_RE);
   const season = seasonMatch ? parseChineseNumber(seasonMatch[1] || seasonMatch[2] || seasonMatch[3]) : null;
-  const episode = episodeMatch ? Number(episodeMatch[1] || episodeMatch[2]) : null;
-  return Number.isFinite(episode) ? { season: Number.isFinite(season) ? season : 1, episode } : null;
+  const episode = episodeMatch ? Number(episodeMatch[1] || episodeMatch[2] || episodeMatch[3]) : null;
+  if (!Number.isFinite(episode)) return null;
+  if (season == null && episode >= 1900 && episode <= 2099) return null;
+  return { season: Number.isFinite(season) ? season : 1, episode };
+}
+
+function stripMetadataParens(text) {
+  return String(text || "").replace(/[(（]([^()（）]{1,40})[)）]/g, (full, inner) => {
+    const clean = String(inner || "").trim();
+    if (!clean) return " ";
+    if (/^(?:19|20)\d{2}$/.test(clean)) return " ";
+    if (/(?:19|20)\d{2}|4k|8k|2160p|1080p|720p|hdr|dovi|web|bluray|remux|\u4e2d\u5b57|\u53cc\u8bed|\u56fd\u8bed|\u7ca4\u8bed|\u5b8c\u7ed3|\u5168\d+\u96c6|\u97e9\u56fd|\u7f8e\u56fd|\u65e5\u672c|\u82f1\u56fd|\u4e2d\u56fd/i.test(clean)) {
+      return " ";
+    }
+    return full;
+  });
+}
+
+function stripTrailingReleaseYear(title) {
+  const raw = String(title || "");
+  const matches = [...raw.matchAll(/(?:^|[ ._\-])((?:19|20)\d{2})(?=$|[ ._\-])/g)];
+  if (!matches.length) return raw;
+  const last = matches.at(-1);
+  // 仅当该年份之前存在非空标题（避免把片名本身就是 "1917" / "2012" 裁空）
+  const before = raw.slice(0, last.index).trim();
+  if (before && !/^[._\-\s]+$/.test(before)) {
+    return before;
+  }
+  return raw;
 }
 
 export function cleanMediaTitle(text) {
-  return sanitizeMediaStem(String(text || "")
+  let s = String(text || "")
+    .replace(/\{tmdb[-_:= ]?\d+\}|\[tmdb(?:id)?[-_:= ]?\d+\]|(?<![A-Za-z0-9])tmdbid[-_:= ]?\d+(?![A-Za-z0-9])/gi, " ")
+    .replace(new RegExp(DIRECT_TARGET_RE.source, "gi"), " ")
     .replace(/^\[[^\]]+]\s*/, " ")
-    .replace(/\u3010[^\u3011]*\u3011|\[[^\]]*]/g, " ")
-    .replace(/\b(?:S\d{1,2}\s*E\d{1,4}|\d{1,2}x\d{1,4}|Season\s*\d{1,2}(?:\s*(?:Episode|Ep|E)\s*\d{1,4})?|(?:Episode|Ep|E)\s*\d{1,4})\b/ig, " ")
-    .replace(/\u7b2c\s*[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\d]{1,4}\s*[\u5b63\u90e8](?:\s*\u7b2c?\s*\d{1,4}\s*[\u96c6\u8bdd\u8a71])?/g, " ")
-    .replace(/\u7b2c\s*0*\d{1,4}\s*[\u96c6\u8bdd\u8a71]/g, " ")
-    .replace(/\b(?:4320p|2160p|1440p|1080p|720p|576p|540p|480p|8k|4k|uhd|web(?:-?dl)?|webrip|bluray|bdrip|remux|hdtv|x26[45]|h26[45]|hevc|avc|aac|dts|atmos|hdr|dovi|dolby|10bit|8bit)\b.*$/i, " ")
-    .replace(/(?:www\.|https?:\/\/|\u516c\u4f17\u53f7|\u5173\u6ce8|\u626b\u7801|\u52a0\u7fa4).*$/i, " ")
-    .replace(/[._]+/g, " ")
-    .replace(/\s*-\s*$/g, " ")
-    .replace(/\s+/g, " "));
+    .replace(/\u3010[^\u3011]*\u3011|\[[^\]]*]/g, " ");
+  s = stripMetadataParens(s);
+  s = s
+    .replace(/(?<![A-Za-z0-9])S0*\d{1,2}[\s._-]*E(?:P)?0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
+    .replace(/(?<![A-Za-z0-9])0*\d{1,2}x0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
+    .replace(/(?<![A-Za-z0-9])Season[\s._-]*0*\d{1,2}(?:[\s._-]*(?:Episode|Ep|E)[\s._-]*0*\d{1,4})?(?![A-Za-z0-9])/ig, " ")
+    .replace(/(?<![A-Za-z0-9])(?:Episode|Ep)[\s._-]*0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
+    .replace(/(?<![A-Za-z0-9])E0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
+    .replace(new RegExp(`\u7b2c\\s*${CN_NUM_CLASS}\\s*[\u5b63\u90e8](?:\\s*\u7b2c?\\s*\\d{1,4}\\s*[\u96c6\u8bdd\u8a71])?`, "g"), " ")
+    .replace(/\u7b2c?\s*0*\d{1,4}\s*[\u96c6\u8bdd\u8a71]/g, " ")
+    .replace(/(?:www\.|https?:\/\/|\u516c\u4f17\u53f7|\u5173\u6ce8|\u626b\u7801|\u52a0\u7fa4).*$/i, " ");
+
+  const techIdx = s.search(TECH_CUT_RE);
+  if (techIdx >= 0) s = s.slice(0, techIdx);
+  const cjkTechIdx = s.search(CJK_TECH_CUT_RE);
+  if (cjkTechIdx > 0) s = s.slice(0, cjkTechIdx);
+
+  s = stripTrailingReleaseYear(s);
+  return sanitizeMediaStem(
+    s
+      .replace(/[._]+/g, " ")
+      .replace(/\s*-\s*$/g, " ")
+      .replace(/^\s*-\s*/g, " ")
+      .replace(/\s+/g, " ")
+  );
 }
 
-// 判断提取出的「标题」是不是纯技术参数（如 4KHQHDR60FPS-GyWEB），而非真剧名。
-// 真剧名通常含 CJK 或小写字母词；纯大写缩写 + 数字 + 技术标识视为无剧名，交回上下文补全。
+// 从剧集文件名中仅提取季集标记之前的剧名（防止把 S01E02 之后的单集标题误认为剧名）
+export function extractSeriesTitleFromStem(stem) {
+  const raw = String(stem || "");
+  if (!raw) return "";
+  const markerPatterns = [
+    ...EPISODE_MARKER_PATTERNS,
+    SEASON_ONLY_RE,
+    EPISODE_ONLY_RE,
+  ];
+  let earliestIdx = -1;
+  for (const pattern of markerPatterns) {
+    const m = raw.match(pattern);
+    if (m && m.index !== undefined && (earliestIdx < 0 || m.index < earliestIdx)) {
+      earliestIdx = m.index;
+    }
+  }
+  if (earliestIdx >= 0) {
+    return cleanMediaTitle(raw.slice(0, earliestIdx));
+  }
+  if (/^\d{1,4}$/.test(raw.trim())) return "";
+  return cleanMediaTitle(raw);
+}
+
+export function extractMovieTitleFromStem(stem) {
+  return cleanMediaTitle(stem);
+}
+
+// 判断提取出的「标题」是不是纯技术参数（如 4KHQHDR60FPS-GyWEB / 1080P / V2），而非真剧名。
+// 真剧名通常含 CJK 或小写字母词，或纯数字片名（如 1917 / 1923 / 300）；纯技术缩写串交回上下文补全。
 export function isTechOnlyTitle(value) {
   const t = String(value || "").trim();
   if (!t) return true;
-  if (/[\u4e00-\u9fff]/.test(t)) return false;
+  if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(t)) return false;
   if (/[a-z]{2,}/.test(t)) return false;
-  const hasDigit = /\d/.test(t);
-  const hasTech = /\b(?:4K|UHD|HDR|WEB|WEBRIP|BLURAY|REMUX|FHD|HD|HQ|FPS|8K)\b/i.test(t);
-  return hasDigit || hasTech;
+  if (/^\d{1,2}$/.test(t)) return true;
+  if (/^v\d+$/i.test(t)) return true;
+  if (/^(?:4320|2160|1440|1080|720|576|540|480)p?$/i.test(t)) return true;
+  return /(?:4K|8K|UHD|FHD|HDR|HQ|FPS|WEB|WEBRIP|BLURAY|BDRIP|REMUX|HDTV|HEVC|AVC|AV1|DOVI|10BIT|8BIT|X264|X265|H264|H265|DDP|ATMOS|DTS|AAC|AC3|FLAC|SDR|NF|AMZN|DSNP|HMAX|DUAL|MULTI|PROPER|REPACK)/i.test(t);
+}
+
+// 判断目录名是否为网盘根路径 / 分类目录 / 季目录 / 纯技术标签（不能当片名使用）
+export function isGenericContextDir(dirName) {
+  const raw = String(dirName || "").trim();
+  if (!raw) return true;
+  const lower = raw.toLowerCase();
+  if (GENERIC_DIR_NAMES.has(lower)) return true;
+  if (/^\d{1,4}$/.test(raw)) return true;
+  if (new RegExp(`^(?:S\\d{1,2}|Season[\\s._-]*\\d+|\u7b2c\\s*${CN_NUM_CLASS}\\s*[\u5b63\u90e8]|\u7b2c?\\s*0*\\d{1,4}\\s*[\u96c6\u8bdd\u8a71])$`, "i").test(raw)) {
+    return true;
+  }
+  const cleaned = cleanMediaTitle(raw);
+  if (!cleaned) return true;
+  if (GENERIC_DIR_NAMES.has(cleaned.toLowerCase())) return true;
+  if (/^\d{1,4}$/.test(cleaned)) return true;
+  return isTechOnlyTitle(cleaned);
+}
+
+function classifyTitleToken(token) {
+  if (/[\u4e00-\u9fff\u3040-\u30ff]/.test(token)) return "cjk";
+  if (/[\uac00-\ud7af]/.test(token)) return "hangul";
+  if (/[\u0400-\u04ff]/.test(token)) return "cyrillic";
+  if (/[A-Za-z]/.test(token)) return "latin";
+  return "neutral";
+}
+
+// 拆分双语/多语混排片名（如「可能的爱 가능한 사랑」「流浪地球2 The Wandering Earth II」「沙丘 / Dune」），
+// 返回 { primary, cjk, others, candidates }，保留如「F1：狂飙飞车」「X战警」「流浪地球2」等合法混合标题。
+export function extractTitleCandidates(rawTitle) {
+  const cleaned = cleanMediaTitle(rawTitle);
+  if (!cleaned) return { primary: "", cjk: "", others: [], candidates: [] };
+
+  const candidates = [];
+  const seen = new Set();
+  const push = (value) => {
+    const t = sanitizeMediaStem(value);
+    if (!t || isTechOnlyTitle(t)) return;
+    if (GENERIC_DIR_NAMES.has(t.toLowerCase())) return;
+    const key = t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    candidates.push(t);
+  };
+
+  let cjkPart = "";
+  const others = [];
+
+  // 1. 显式斜杠/竖线分隔（如 沙丘 / Dune）
+  const slashParts = cleaned.split(/\s*[/|｜]\s*/).map((p) => p.trim()).filter(Boolean);
+  if (slashParts.length > 1) {
+    for (const part of slashParts) {
+      if (hasCjkText(part) && !cjkPart) cjkPart = part;
+      else others.push(part);
+    }
+  } else {
+    // 2. 空格分隔的多脚本块（如 可能的爱 가능한 사랑、流浪地球2 The Wandering Earth II）
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
+    const groups = [];
+    for (const tok of tokens) {
+      const kind = classifyTitleToken(tok);
+      const last = groups.at(-1);
+      if (last && (last.kind === kind || kind === "neutral")) {
+        last.tokens.push(tok);
+      } else if (last && last.kind === "neutral") {
+        last.kind = kind;
+        last.tokens.push(tok);
+      } else {
+        groups.push({ kind, tokens: [tok] });
+      }
+    }
+    const cjkGroups = groups.filter((g) => g.kind === "cjk");
+    const foreignGroups = groups.filter(
+      (g) =>
+        g.kind === "hangul" ||
+        g.kind === "cyrillic" ||
+        (g.kind === "latin" && g.tokens.some((tok) => /[A-Za-z]{2,}/.test(tok)))
+    );
+    if (cjkGroups.length && foreignGroups.length) {
+      cjkPart = cjkGroups.map((g) => g.tokens.join(" ")).join(" ").trim();
+      for (const fg of foreignGroups) {
+        const text = fg.tokens.join(" ").trim();
+        if (text) others.push(text);
+      }
+    }
+  }
+
+  // 顺序：优先纯中文段 → 完整清洗名 → 其他外文段
+  if (cjkPart) push(cjkPart);
+  else if (hasCjkText(cleaned)) cjkPart = cleaned;
+  push(cleaned);
+  for (const o of others) push(o);
+
+  return {
+    primary: cjkPart || candidates[0] || cleaned,
+    cjk: cjkPart,
+    others,
+    candidates,
+  };
 }
 
 // ---------- mnamer 风格：命名模板引擎 ----------
@@ -146,11 +383,13 @@ export function isTechOnlyTitle(value) {
 // 默认替换：& → and、@ → at、; → ,（mnamer 的 replace_after 默认值）
 export const DEFAULT_REPLACEMENTS = { "&": "and", "@": "at", ";": "," };
 
-// 默认命名模板（保持既有 compact/full 行为不变）
+// 默认命名模板（剧集保持既有 compact/full 行为不变；电影新增默认模板）
 export const RENAME_COMPACT_TEMPLATE = "{series}-s{season:02}e{episode:02}{extension}";
 export const RENAME_FULL_TEMPLATE = "{series} - S{season:02}E{episode:02}.{quality}-{group}{extension}";
+export const RENAME_MOVIE_COMPACT_TEMPLATE = "{name} ({year}) - {resolution}{extension}";
+export const RENAME_MOVIE_FULL_TEMPLATE = "{name} ({year}).{quality}-{group}{extension}";
 // 可选占位符：{series} 剧名 / {season} {episode} 季集 / {title} 集标题 / {name} 片名 / {year} 年份
-//           {quality} 技术后缀 / {group} 发布组 / {container} 无点扩展名 / {extension} 带点扩展名
+//           {resolution} 分辨率 / {quality} 技术后缀 / {group} 发布组 / {container} 无点扩展名 / {extension} 带点扩展名
 // 支持数字补零：{season:02} {episode:02} {year:04}
 
 function escapeRegExp(value) {
@@ -173,6 +412,8 @@ export function strFixPadding(s) {
     const before = t.length;
     t = t.replace(/\(\s*\)/g, "").replace(/\[\s*]/g, "");
     t = t.replace(/-+/g, "-").replace(/\s+/g, " ").replace(/( [-.,_])+/g, "$1");
+    t = t.replace(/\s+(\.[A-Za-z0-9]{2,5})$/, "$1");
+    t = t.replace(/\s*-\s*(\.[A-Za-z0-9]{2,5})$/, "$1");
     t = t.trim().replace(/^-+|-+$/g, "");
     if (t.length === before) break;
   }
@@ -308,57 +549,178 @@ export function subtitleCompanionMoves(oldName, newName, siblingNames) {
   return moves;
 }
 
-// 根据本地文件路径 + 源站来源提示，推测规范文件名（默认 compact：剧名-s02e01.mkv；full 保留旧行为）。
-// 幂等不变量：目标命名必须保持 sXXeYY 连写，才能被 currentHasStandard 识别并避免无限重命名。
-export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "compact", options = {}) {
+function extractSourceContextNames(sourceHint = "") {
+  const hint = String(sourceHint || "").trim();
+  if (!hint) return [];
+  let hintPath = hint;
+  try {
+    hintPath = decodeURIComponent(new URL(hint).pathname || "");
+  } catch {
+    try {
+      hintPath = decodeURIComponent(hint);
+    } catch {
+      hintPath = hint;
+    }
+  }
+  const sourceParts = hintPath.split(/[\\/]/).filter(Boolean);
+  return sourceParts.slice(0, -1).reverse();
+}
+
+// 统一解析媒体文件的季集、年份、中英文片名候选、技术标签与上下文来源，供重命名与 TMDb 补全复用。
+export function analyzeMediaFile(fullPath, rootDir, sourceHint = "", options = {}) {
   const oldName = basename(fullPath);
   const extension = extname(oldName);
   const stem = extension ? oldName.slice(0, -extension.length) : oldName;
   const relPath = relative(rootDir, fullPath).replace(/\\/g, "/");
   const parentNames = dirname(relPath).split(/[\\/]/).filter((part) => part && part !== ".").reverse();
-  // sourceHint 可能是完整 URL，也可能是源站逻辑路径（/quark_DL/剧名/第二季 1080P/01.mkv）
-  let sourceNames = [];
-  const hint = String(sourceHint || "");
-  if (hint) {
-    let hintPath = hint;
-    try {
-      hintPath = decodeURIComponent(new URL(hint).pathname || "");
-    } catch {
-      try { hintPath = decodeURIComponent(hint); } catch { hintPath = hint; }
-    }
-    const sourceParts = hintPath.split("/").filter(Boolean);
-    sourceNames = sourceParts.slice(0, -1).reverse();
-  }
-  const contextNames = [...parentNames, ...sourceNames];
+  const sourceNames = extractSourceContextNames(sourceHint);
+  const extraHints = (Array.isArray(options.extraHints) ? options.extraHints : [options.extraHints])
+    .map((v) => String(v || "").trim())
+    .filter(Boolean);
+
+  const contextNames = [...parentNames, ...sourceNames, ...extraHints];
   const combined = [...contextNames, stem].join(" ");
-  let parsed = parseMediaEpisode(combined);
+
+  let parsed = parseMediaEpisode(stem);
+  if (!parsed) {
+    // 若文件名本身没有完整季集（例如 01.mkv / E05.mp4 / 第03集.mkv 配合父目录 第二季 / S02）
+    parsed = parseMediaEpisode(combined);
+  }
   if (!parsed && /^\d{1,4}$/.test(stem)) {
-    const seasonMatch = combined.match(/(?:\bS0*(\d{1,2})\b|\bSeason\s*0*(\d{1,2})\b|\u7b2c\s*([\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\d]{1,4})\s*[\u5b63\u90e8])/i);
-    const season = seasonMatch ? parseChineseNumber(seasonMatch[1] || seasonMatch[2] || seasonMatch[3]) : 1;
-    parsed = { season: Number.isFinite(season) ? season : 1, episode: Number(stem) };
+    const epNum = Number(stem);
+    const seasonMatch = combined.match(SEASON_ONLY_RE);
+    if (seasonMatch || (epNum > 0 && epNum < 1900)) {
+      const season = seasonMatch ? parseChineseNumber(seasonMatch[1] || seasonMatch[2] || seasonMatch[3]) : 1;
+      parsed = { season: Number.isFinite(season) ? season : 1, episode: epNum };
+    }
   }
-  if (!parsed) return { suggestedName: oldName, changed: false };
-  const currentHasStandard = /\bS\d{2}E\d{2,4}\b/i.test(stem);
-  const hasNoise = /(?:www\.|https?:\/\/|\u516c\u4f17\u53f7|\u5173\u6ce8|\u626b\u7801|\u52a0\u7fa4)/i.test(stem);
-  let title = cleanMediaTitle(stem);
-  // 文件名自带「标题」如果其实是纯技术参数（如 4KHQHDR60FPS-GyWEB），
-  // 即便已有 SXXEYY 标准标记，也要退回用上下文（父目录/源站路径）里的剧名补全。
-  const needsContextTitle = isTechOnlyTitle(title);
+
+  const isEpisode = Boolean(parsed);
+  const preferChinese = !options.language || /^zh/i.test(String(options.language));
+
+  const rawStemTitle = isEpisode ? extractSeriesTitleFromStem(stem) : extractMovieTitleFromStem(stem);
+  const stemInfo = extractTitleCandidates(rawStemTitle);
+
+  const contextInfos = [];
+  for (const dir of contextNames) {
+    if (isGenericContextDir(dir)) continue;
+    const info = extractTitleCandidates(dir);
+    if (info.primary) contextInfos.push({ dir, ...info });
+  }
+  const bestContextCjk = contextInfos.find((c) => c.cjk) || null;
+  const bestContext = bestContextCjk || contextInfos[0] || null;
+
+  const stemPrimary = preferChinese ? (stemInfo.cjk || stemInfo.primary) : stemInfo.primary;
+  const stemIsBareYear = /^\d{4}$/.test(stemPrimary);
+  const needsContextTitle = !stemPrimary || isTechOnlyTitle(stemPrimary) || (stemIsBareYear && Boolean(bestContext));
+  const upgradedToContextCjk =
+    !needsContextTitle &&
+    preferChinese &&
+    !stemInfo.cjk &&
+    Boolean(bestContextCjk?.cjk);
+
+  let title = "";
   if (needsContextTitle) {
-    title = contextNames.map(cleanMediaTitle).find((value) => value && !/^\d+$/.test(value) && !/^(?:S\d{1,2}|Season\s*\d+|\u7b2c.+\u5b63|\u7b2c\s*0*\d{1,4}\s*[\u96c6\u8bdd\u8a71])$/i.test(value)) || "";
+    title = bestContext ? (preferChinese ? bestContext.cjk || bestContext.primary : bestContext.primary) : "";
+    if (!title && stemIsBareYear && !isEpisode) title = stemPrimary;
+  } else if (upgradedToContextCjk) {
+    title = bestContextCjk.cjk;
+  } else {
+    title = stemPrimary;
   }
-  // 仅在默认无自定义模板/Title Case/联网覆盖时，已含标准季集标记且自带真剧名才提前保持幂等。
-  // 当启用自定义 format、titleCase 或 TMDb overrides 时，需按目标格式重算并由 suggestedName !== oldName 保证幂等。
+
+  let year = extractMediaYear(stem);
+  if (!year) {
+    for (const dir of contextNames) {
+      year = extractMediaYear(dir);
+      if (year) break;
+    }
+  }
+
+  const tmdbId = extractTmdbId(stem) || contextNames.map(extractTmdbId).find(Boolean) || null;
+
+  const searchTitles = [];
+  const seen = new Set();
+  const pushQuery = (q) => {
+    const t = sanitizeMediaStem(q);
+    if (!t || isTechOnlyTitle(t)) return;
+    const key = t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    searchTitles.push(t);
+  };
+  if (title) pushQuery(title);
+  for (const c of stemInfo.candidates) pushQuery(c);
+  for (const ci of contextInfos) {
+    for (const c of ci.candidates) pushQuery(c);
+  }
+
+  return {
+    oldName,
+    extension,
+    stem,
+    contextNames,
+    combined,
+    isEpisode,
+    season: parsed?.season ?? null,
+    episode: parsed?.episode ?? null,
+    year,
+    tmdbId,
+    title,
+    stemTitle: stemPrimary,
+    contextTitle: bestContext ? (preferChinese ? bestContext.cjk || bestContext.primary : bestContext.primary) : "",
+    needsContextTitle,
+    upgradedToContextCjk,
+    searchTitle: searchTitles[0] || "",
+    searchTitles,
+  };
+}
+
+// 根据本地文件路径 + 源站来源提示，推测规范文件名。
+// 剧集默认 compact：剧名-s02e01.mkv；电影默认 compact：片名 (年份) - 分辨率.mkv（缺失字段自动折叠）。
+// 幂等不变量：已规范化文件再次执行返回 changed: false；含直接目标编号（vl-/ve-/vp-）的文件跳过重命名。
+export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "compact", options = {}) {
+  const oldName = basename(fullPath);
+  const extension = extname(oldName);
+  const stem = extension ? oldName.slice(0, -extension.length) : oldName;
+
+  // 显式携带 EMOS 目标编号（如 ve-12345.mkv / vl-201892.mkv）的文件不得改名破坏编号
+  if (hasDirectTargetTag(stem)) {
+    return { suggestedName: oldName, changed: false };
+  }
+
+  const analysis = analyzeMediaFile(fullPath, rootDir, sourceHint, options);
   const overrides = options.overrides || {};
   const hasOverrides = ["series", "name", "title", "year"].some((k) => Boolean(overrides[k]));
   const hasCustomTransform = Boolean(options.format) || options.titleCase === true || hasOverrides;
-  if (currentHasStandard && !hasNoise && !needsContextTitle && !hasCustomTransform) {
-    return { suggestedName: oldName, changed: false };
+  const hasNoise = /(?:www\.|https?:\/\/|\u516c\u4f17\u53f7|\u5173\u6ce8|\u626b\u7801|\u52a0\u7fa4)/i.test(stem);
+
+  if (analysis.isEpisode) {
+    const currentHasStandard = /(?<![A-Za-z0-9])S\d{2}E\d{2,4}(?![A-Za-z0-9])/i.test(stem);
+    // 无剧名上下文且文件名只有年份/空白前缀（如裸 2021.S01E03.Echoes）时保持原名避免破坏
+    if (!analysis.title && !hasOverrides) {
+      return { suggestedName: oldName, changed: false };
+    }
+    // 仅在默认无自定义模板/Title Case/联网覆盖，且未触发上下文中文升级/补全时提前保持幂等
+    if (
+      currentHasStandard &&
+      !hasNoise &&
+      !analysis.needsContextTitle &&
+      !analysis.upgradedToContextCjk &&
+      !hasCustomTransform
+    ) {
+      return { suggestedName: oldName, changed: false };
+    }
+  } else {
+    // 电影场景：至少要有有效片名或联网覆盖
+    if (!analysis.title && !hasOverrides) {
+      return { suggestedName: oldName, changed: false };
+    }
   }
-  if (!title && !hasOverrides) return { suggestedName: oldName, changed: false };
-  const resolution = extractMediaResolution(combined);
-  const qualityTags = extractMediaKeywords(combined);
-  const releaseGroup = extractReleaseGroup(stem) || extractReleaseGroup(contextNames.join(" "));
+
+  const resolution = extractMediaResolution(analysis.combined);
+  const qualityTags = extractMediaKeywords(analysis.combined);
+  const releaseGroup = extractReleaseGroup(stem) || extractReleaseGroup(analysis.contextNames.join(" "));
   const techParts = [resolution, qualityTags].filter(Boolean).join(".").split(".").filter(Boolean);
   const techSeen = new Set();
   const techUnique = [];
@@ -370,13 +732,13 @@ export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "
     }
   }
   const techSuffix = techUnique.join(".");
-  const yearMatch = combined.match(/\b(?:19|20)\d{2}\b/);
   const fields = {
-    series: title,
-    name: title,
-    season: parsed.season || 1,
-    episode: parsed.episode,
-    year: yearMatch ? yearMatch[0] : "",
+    series: analysis.title,
+    name: analysis.title,
+    season: analysis.season || 1,
+    episode: analysis.episode || "",
+    year: analysis.year ? String(analysis.year) : "",
+    resolution,
     quality: techSuffix,
     group: releaseGroup,
     extension,
@@ -387,7 +749,17 @@ export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "
   for (const key of ["series", "name", "title", "year"]) {
     if (overrides[key]) fields[key] = overrides[key];
   }
-  const format = options.format || (style === "full" ? RENAME_FULL_TEMPLATE : RENAME_COMPACT_TEMPLATE);
+
+  let format = options.format || "";
+  if (analysis.isEpisode) {
+    if (!format) format = style === "full" ? RENAME_FULL_TEMPLATE : RENAME_COMPACT_TEMPLATE;
+  } else {
+    // 自定义模板若只针对剧集（含 {season}/{episode}），电影改用电影模板，避免产出残缺 S01E
+    if (!format || /\{(?:season|episode)(?::\d{1,2})?\}/.test(format)) {
+      format = options.movieFormat || (style === "full" ? RENAME_MOVIE_FULL_TEMPLATE : RENAME_MOVIE_COMPACT_TEMPLATE);
+    }
+  }
+
   const canonical = formatMediaName(format, fields, {
     titleCase: options.titleCase === true,
     replacements: options.replacements || DEFAULT_REPLACEMENTS,

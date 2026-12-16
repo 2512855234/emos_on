@@ -1,9 +1,39 @@
 // 上传目标识别：纯函数独立导出，供 scripts/check-identify.mjs 断言。
-import { parseChineseNumber } from "./rename.mjs";
+import { enrichMediaMetadata } from "./enrich.mjs";
+import {
+  extractMediaYear,
+  extractMovieTitleFromStem,
+  extractSeriesTitleFromStem,
+  extractTitleCandidates,
+  extractTmdbId,
+  hasCjkText,
+  isGenericContextDir,
+  isTechOnlyTitle,
+  parseChineseNumber,
+  sanitizeMediaStem,
+} from "./rename.mjs";
 
 const EPISODE_CACHE_TTL_MS = 10 * 60 * 1000;
 const EPISODE_CACHE_MAX = 200;
 const CN_NUM = "[零〇一二两三四五六七八九十\\d]{1,4}";
+
+const DIRECT_TARGET_RE = /(?<![A-Za-z0-9])(vl|ve|vp)[-_ ]?(\d+)(?![A-Za-z0-9])/i;
+const SEASON_EPISODE_PATTERNS = [
+  /(?<![A-Za-z0-9])S0*(\d{1,2})[\s._-]*E(?:P)?0*(\d{1,4})(?![A-Za-z0-9])/i,
+  /(?<![A-Za-z0-9])0*(\d{1,2})x0*(\d{1,4})(?![A-Za-z0-9])/i,
+  /(?<![A-Za-z0-9])Season[\s._-]*0*(\d{1,2})[\s._-]*(?:Episode|Ep|E)[\s._-]*0*(\d{1,4})(?![A-Za-z0-9])/i,
+  new RegExp(`第\\s*(${CN_NUM})\\s*[季部]\\s*第?\\s*0*(\\d{1,4})\\s*[集话話]`),
+];
+const SEASON_ONLY_PATTERNS = [
+  /(?<![A-Za-z0-9])S0*(\d{1,2})(?![A-Za-z0-9])/i,
+  /(?<![A-Za-z0-9])Season[\s._-]*0*(\d{1,2})(?![A-Za-z0-9])/i,
+  new RegExp(`第\\s*(${CN_NUM})\\s*[季部]`),
+];
+const EPISODE_ONLY_PATTERNS = [
+  /(?<![A-Za-z0-9])(?:Episode|Ep)[\s._-]*0*(\d{1,4})(?![A-Za-z0-9])/i,
+  /(?<![A-Za-z0-9])E0*(\d{1,4})(?![A-Za-z0-9])/i,
+  /第?\s*0*(\d{1,4})\s*[集话話]/,
+];
 
 export function parsePlainId(value) {
   if (value == null) return null;
@@ -15,90 +45,392 @@ export function normalizeForCompare(text) {
   return String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-export function parseUploadFileName(fileName) {
+function splitHintPath(rawHint = "") {
+  const hint = String(rawHint || "").trim();
+  if (!hint) return { dirs: [], fileBase: "" };
+  let decoded = hint;
+  try {
+    decoded = decodeURIComponent(new URL(hint).pathname || "");
+  } catch {
+    try {
+      decoded = decodeURIComponent(hint);
+    } catch {
+      decoded = hint;
+    }
+  }
+  const parts = decoded.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (!parts.length) return { dirs: [], fileBase: "" };
+  const last = parts.at(-1) || "";
+  const looksLikeFile = /\.[a-zA-Z0-9]{2,5}$/.test(last);
+  const dirs = (looksLikeFile ? parts.slice(0, -1) : parts).reverse();
+  const fileBase = looksLikeFile ? last.replace(/\.[^.]+$/, "") : "";
+  return { dirs, fileBase };
+}
+
+function extractExplicitSeasonEpisode(text) {
+  const source = String(text || "");
+  for (const pattern of SEASON_EPISODE_PATTERNS) {
+    const match = source.match(pattern);
+    if (match) {
+      const season = parseChineseNumber(match[1]);
+      const episode = Number(match[2]);
+      if (Number.isFinite(season) && Number.isFinite(episode)) {
+        return { season, episode };
+      }
+    }
+  }
+  let season = null;
+  for (const pattern of SEASON_ONLY_PATTERNS) {
+    const m = source.match(pattern);
+    if (m) {
+      const s = parseChineseNumber(m[1]);
+      if (Number.isFinite(s)) {
+        season = s;
+        break;
+      }
+    }
+  }
+  let episode = null;
+  for (const pattern of EPISODE_ONLY_PATTERNS) {
+    const m = source.match(pattern);
+    if (m) {
+      const e = Number(m[1]);
+      if (Number.isFinite(e) && !(season == null && e >= 1900 && e <= 2099)) {
+        episode = e;
+        break;
+      }
+    }
+  }
+  return { season, episode };
+}
+
+export function parseUploadFileName(fileName, context = {}) {
   const normalizedPath = String(fileName || "").replace(/\\/g, "/");
   const parts = normalizedPath.split("/").filter(Boolean);
   const filePart = parts.at(-1) || normalizedPath;
-  const parentPart = parts.length > 1 ? parts.at(-2) : "";
-  const grandParentPart = parts.length > 2 ? parts.at(-3) : "";
+  const localDirs = parts.slice(0, -1).reverse();
   const base = filePart.replace(/\.[^.]+$/, "");
-  const source = [grandParentPart, parentPart, base].filter(Boolean).join(" ");
-  const direct = source.match(/\b(vl|ve|vp)[-_ ]?(\d+)\b/i);
-  const parsed = {
-    fileBase: base,
-    searchTitle: "",
-    season: null,
-    episode: null,
-    directTarget: direct ? { itemType: direct[1].toLowerCase(), itemId: Number(direct[2]) } : null,
-  };
 
-  const seasonEpisodePatterns = [
-    /\bS0*(\d{1,2})\s*E0*(\d{1,4})\b/i,
-    /\b0*(\d{1,2})x0*(\d{1,4})\b/i,
-    new RegExp(`第\\s*(${CN_NUM})\\s*[季部]\\s*第?\\s*0*(\\d{1,4})\\s*[集话話]`),
-  ];
-  const seasonOnly =
-    source.match(/\bS0*(\d{1,2})\b/i) ||
-    source.match(new RegExp(`第\\s*(${CN_NUM})\\s*[季部]`));
-  const episodeOnly =
-    source.match(/\bE(?:P)?0*(\d{1,4})\b/i) ||
-    source.match(/第?\s*0*(\d{1,4})\s*[集话話]/);
+  const sourceHint = splitHintPath(context?.sourcePath || context?.alistPath || "");
+  const origBase = String(context?.originalName || "").trim().replace(/\.[^.]+$/, "");
+  const quarkTitle = String(context?.quarkTitle || "").trim();
+  const allDirs = [...localDirs, ...sourceHint.dirs, ...(quarkTitle ? [quarkTitle] : [])];
 
-  for (const pattern of seasonEpisodePatterns) {
-    const match = source.match(pattern);
-    if (match) {
-      parsed.season = parseChineseNumber(match[1]);
-      parsed.episode = Number(match[2]);
-      break;
+  // 1. 直接目标编号（ve-xxx / vl-xxx / vp-xxx）
+  const directSource = [base, origBase, ...localDirs].filter(Boolean).join(" ");
+  const direct = directSource.match(DIRECT_TARGET_RE);
+
+  // 2. 显式 TMDb ID（来自补全元数据或文件名/目录标签 {tmdb-xxx}）
+  const tmdbId =
+    (Number(context?.tmdbId) > 0 ? Number(context.tmdbId) : null) ||
+    extractTmdbId(base) ||
+    extractTmdbId(origBase) ||
+    allDirs.map(extractTmdbId).find(Boolean) ||
+    null;
+
+  // 3. 季集解析：先从文件名提取，再补齐父目录/来源路径中的季号
+  const fromBase = extractExplicitSeasonEpisode(base);
+  const fromOrig = origBase && origBase !== base ? extractExplicitSeasonEpisode(origBase) : { season: null, episode: null };
+  let season = fromBase.season ?? fromOrig.season;
+  let episode = fromBase.episode ?? fromOrig.episode;
+
+  if (season == null || episode == null) {
+    for (const dir of allDirs) {
+      const fromDir = extractExplicitSeasonEpisode(dir);
+      if (season == null && fromDir.season != null) season = fromDir.season;
+      if (episode == null && fromDir.episode != null) episode = fromDir.episode;
+      if (season != null && episode != null) break;
     }
   }
-  if (parsed.season == null && seasonOnly) parsed.season = parseChineseNumber(seasonOnly[1]);
-  if (parsed.episode == null && episodeOnly) parsed.episode = Number(episodeOnly[1]);
-
-  let title = source
-    .replace(/\b(vl|ve|vp)[-_ ]?\d+\b/gi, " ")
-    .replace(/【[^】]*】|\[[^\]]*]|\([^)]+\)/g, " ")
-    .replace(/\bS\d{1,2}\s*E\d{1,4}\b/gi, " ")
-    .replace(/\b\d{1,2}x\d{1,4}\b/gi, " ")
-    .replace(new RegExp(`第\\s*${CN_NUM}\\s*[季部]\\s*第?\\s*\\d{1,4}\\s*[集话話]`, "g"), " ")
-    .replace(new RegExp(`第\\s*${CN_NUM}\\s*[季部]`, "g"), " ")
-    .replace(/第?\s*\d{1,4}\s*[集话話]/g, " ")
-    .replace(/\bE(?:P)?\d{1,4}\b/gi, " ");
-
-  const technical = title.search(
-    /\b(2160p|1080p|720p|480p|4k|uhd|web|webrip|web-dl|bluray|bdrip|hdrip|hdtv|remux|x264|x265|h264|h265|hevc|avc|aac|dts|atmos|hdr|dovi|dv|10bit|8bit|chs|cht|gb|big5|nf|amzn|dsnp|hmax)\b/i
-  );
-  if (technical > 1) title = title.slice(0, technical);
-
-  const year = title.match(/(?:^|[ ._\-])((?:19|20)\d{2})(?:[ ._\-]|$)/);
-  if (year && year.index > 1) title = title.slice(0, year.index);
-
-  title = title
-    .replace(/[._]+/g, " ")
-    .replace(/\s*-\s*/g, " ")
-    .replace(/\b(中字|内封|简体|繁体|双语|官方|字幕|高清|蓝光)\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!title) {
-    const isSeasonDir = (s) => /^(?:S\d{1,2}|Season\s*\d+|第\s*[零〇一二两三四五六七八九十\d]{1,4}\s*[季部])$/i.test(String(s || "").trim());
-    if (parentPart && !isSeasonDir(parentPart)) title = parentPart;
-    else if (grandParentPart && !isSeasonDir(grandParentPart)) title = grandParentPart;
+  if (episode == null && /^\d{1,4}$/.test(base)) {
+    const epNum = Number(base);
+    if (season != null || (epNum > 0 && epNum < 1900)) episode = epNum;
   }
-  parsed.searchTitle = title;
-  return parsed;
+
+  const isEpisode = episode != null;
+
+  // 4. 年份提取：优先文件名，再原文件名，再最近父目录
+  let year = extractMediaYear(base) || extractMediaYear(origBase);
+  if (!year) {
+    for (const dir of allDirs) {
+      year = extractMediaYear(dir);
+      if (year) break;
+    }
+  }
+
+  // 5. 多候选片名提取：优先中文片名（匹配 EMOS video_title），同时保留英文/原名用于回退与二次校验
+  const cjkBucket = [];
+  const otherBucket = [];
+  const fullBucket = [];
+  const seen = new Set();
+
+  const addCandidate = (bucket, value) => {
+    const clean = sanitizeMediaStem(value);
+    if (!clean || isTechOnlyTitle(clean)) return;
+    const norm = normalizeForCompare(clean);
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    bucket.push(clean);
+  };
+
+  const collectFromText = (rawText, { isStem = false, skipGeneric = false } = {}) => {
+    const raw = String(rawText || "").trim();
+    if (!raw) return;
+    if (skipGeneric && isGenericContextDir(raw)) return;
+    const cleaned = isStem
+      ? (isEpisode ? extractSeriesTitleFromStem(raw) : extractMovieTitleFromStem(raw))
+      : extractMovieTitleFromStem(raw);
+    if (!cleaned) return;
+    // 裸 4 位年份作为剧集前缀且存在上下文目录时，不优先当片名（如 2021.S01E03.Echoes）
+    if (isStem && isEpisode && /^\d{4}$/.test(cleaned) && allDirs.some((d) => !isGenericContextDir(d))) {
+      return;
+    }
+    const info = extractTitleCandidates(cleaned);
+    if (info.cjk) addCandidate(cjkBucket, info.cjk);
+    for (const o of info.others) {
+      addCandidate(hasCjkText(o) ? cjkBucket : otherBucket, o);
+    }
+    for (const c of info.candidates) {
+      addCandidate(hasCjkText(c) ? fullBucket : otherBucket, c);
+    }
+  };
+
+  // 文件名本身最优先，其次本地父目录与来源目录（跳过网盘根/季目录等通用目录名）
+  collectFromText(base, { isStem: true });
+  for (const dir of localDirs) collectFromText(dir, { skipGeneric: true });
+  for (const dir of sourceHint.dirs) collectFromText(dir, { skipGeneric: true });
+  if (origBase && origBase !== base) collectFromText(origBase, { isStem: true });
+  if (sourceHint.fileBase && sourceHint.fileBase !== base && sourceHint.fileBase !== origBase) {
+    collectFromText(sourceHint.fileBase, { isStem: true });
+  }
+  if (quarkTitle) collectFromText(quarkTitle, { skipGeneric: true });
+
+  const searchTitles = [...cjkBucket, ...otherBucket, ...fullBucket];
+
+  return {
+    fileBase: base,
+    searchTitle: searchTitles[0] || "",
+    searchTitles,
+    season,
+    episode,
+    year,
+    tmdbId,
+    mediaType: context?.mediaType || (isEpisode ? "tv" : "movie"),
+    directTarget: direct ? { itemType: direct[1].toLowerCase(), itemId: Number(direct[2]) } : null,
+  };
 }
 
 export function findEpisodeMatch(episodes, parsed) {
-  if (!parsed?.episode) return null;
+  if (parsed?.episode == null) return null;
   const episode = Number(parsed.episode);
+  if (!Number.isFinite(episode)) return null;
   const season = parsed.season == null ? null : Number(parsed.season);
-  const matches = episodes.filter((item) => {
+  const matches = (Array.isArray(episodes) ? episodes : []).filter((item) => {
     const sameEpisode = Number(item.episode_number) === episode;
     const sameSeason = season == null || Number(item.season_number) === season;
     return sameEpisode && sameSeason;
   });
-  return matches.length === 1 ? matches[0] : null;
+  if (matches.length === 1) return matches[0];
+  // 未指定季号且同时命中特典（S00）与正片（S01+）时，优先唯一正片
+  if (season == null && matches.length > 1) {
+    const regular = matches.filter((item) => Number(item.season_number) > 0);
+    if (regular.length === 1) return regular[0];
+  }
+  return null;
+}
+
+function getVideoYear(video) {
+  const raw = String(video?.video_date_air || video?.date_air || video?.release_date || "").slice(0, 4);
+  const y = Number(raw);
+  return Number.isFinite(y) && y >= 1800 && y <= 2100 ? y : null;
+}
+
+function getVideoTitleNorms(video) {
+  const vTitle = normalizeForCompare(video?.video_title);
+  const vOrigin = normalizeForCompare(video?.video_origin_title || video?.origin_title || video?.original_title);
+  const aliases = [];
+  if (Array.isArray(video?.titles)) {
+    for (const entry of video.titles) {
+      const text = typeof entry === "string" ? entry : entry?.title || entry?.name || "";
+      const norm = normalizeForCompare(text);
+      if (norm) aliases.push(norm);
+    }
+  }
+  return { vTitle, vOrigin, aliases };
+}
+
+export function scoreVideoCandidate(video, parsed, { totalTypedCount = 1 } = {}) {
+  const expectedType = parsed?.episode != null ? "tv" : "movie";
+  if (video?.video_type && video.video_type !== expectedType) {
+    return { score: -1000, eligible: false, yearConflict: false, tmdbMatched: false, titleMatched: false };
+  }
+
+  const parsedTmdbId = Number(parsed?.tmdbId) || null;
+  const videoTmdbId = Number(video?.tmdb_id) || null;
+  if (parsedTmdbId && videoTmdbId && parsedTmdbId === videoTmdbId) {
+    return { score: 1000, eligible: true, yearConflict: false, tmdbMatched: true, titleMatched: true };
+  }
+
+  const rawQueries = Array.isArray(parsed?.searchTitles) && parsed.searchTitles.length
+    ? parsed.searchTitles
+    : parsed?.searchTitle
+      ? [parsed.searchTitle]
+      : [];
+  const queryNorms = [];
+  const seen = new Set();
+  for (const q of rawQueries) {
+    const norm = normalizeForCompare(q);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      queryNorms.push(norm);
+    }
+  }
+  if (!queryNorms.length) {
+    return { score: -1000, eligible: false, yearConflict: false, tmdbMatched: false, titleMatched: false };
+  }
+
+  const { vTitle, vOrigin, aliases } = getVideoTitleNorms(video);
+  const titleExact = Boolean(vTitle && queryNorms.includes(vTitle));
+  const originExact = Boolean(vOrigin && queryNorms.includes(vOrigin));
+  const aliasExact = aliases.some((a) => queryNorms.includes(a));
+
+  let score = 0;
+  let titleMatched = false;
+
+  if (titleExact) {
+    score += 100;
+    titleMatched = true;
+    if (vTitle === queryNorms[0]) score += 10;
+  } else if (originExact) {
+    score += 95;
+    titleMatched = true;
+  } else if (aliasExact) {
+    score += 90;
+    titleMatched = true;
+  }
+
+  // 双重命中加分：中译名与原名同时命中不同候选词（如 可能的爱 + 가능한 사랑，或 沙丘 + Dune）
+  if (titleExact && originExact && vTitle !== vOrigin) {
+    score += 30;
+  }
+
+  // 非精确命中：仅在同类型结果唯一、前缀高度贴合且无年份冲突时允许中等置信度回退
+  if (!titleMatched && totalTypedCount === 1 && vTitle) {
+    for (const q of queryNorms) {
+      if (q.length < 2) continue;
+      if (vTitle.startsWith(q) || q.startsWith(vTitle)) {
+        const ratio = Math.min(vTitle.length, q.length) / Math.max(vTitle.length, q.length);
+        if (ratio >= 0.6) {
+          score += 55;
+          titleMatched = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!titleMatched) {
+    return { score: 0, eligible: false, yearConflict: false, tmdbMatched: false, titleMatched: false };
+  }
+
+  // 年份评分与防误匹配保护
+  let yearConflict = false;
+  const parsedYear = Number(parsed?.year) || null;
+  const vYear = getVideoYear(video);
+  if (parsedYear && vYear) {
+    const diff = Math.abs(parsedYear - vYear);
+    if (expectedType === "movie") {
+      if (diff === 0) score += 40;
+      else if (diff === 1) score += 15;
+      else {
+        score -= 100;
+        yearConflict = true;
+      }
+    } else {
+      const seasonNum = Number(parsed?.season) || 1;
+      if (diff === 0) {
+        score += 40;
+      } else if (seasonNum <= 1) {
+        if (diff === 1) score += 15;
+        else {
+          score -= 80;
+          yearConflict = true;
+        }
+      } else {
+        // 多季剧集文件名常带当季播出年份，可能晚于第一季首播年（如亿万 2016 首播、S07 2023）
+        if (vYear <= parsedYear && parsedYear - vYear <= seasonNum * 4 + 4) {
+          score += 5;
+        } else if (vYear > parsedYear + 1 || parsedYear - vYear > seasonNum * 4 + 8) {
+          score -= 80;
+          yearConflict = true;
+        }
+      }
+    }
+  }
+
+  return {
+    score,
+    eligible: !yearConflict && score >= 50,
+    yearConflict,
+    tmdbMatched: false,
+    titleMatched,
+  };
+}
+
+export function pickBestVideoMatch(videos, parsed) {
+  const expectedType = parsed?.episode != null ? "tv" : "movie";
+  const all = Array.isArray(videos) ? videos : [];
+  const typed = all.filter((v) => !v?.video_type || v.video_type === expectedType);
+  if (!typed.length) {
+    return { match: null, confidence: null, ambiguous: false, tied: [], typedCount: 0, rawCount: all.length };
+  }
+
+  const scored = typed
+    .map((video) => ({ video, ...scoreVideoCandidate(video, parsed, { totalTypedCount: typed.length }) }))
+    .filter((entry) => entry.eligible)
+    .sort((a, b) => b.score - a.score);
+
+  if (!scored.length) {
+    return { match: null, confidence: null, ambiguous: false, tied: [], typedCount: typed.length, rawCount: all.length };
+  }
+
+  const topScore = scored[0].score;
+  const tied = scored.filter((entry) => entry.score === topScore);
+  if (tied.length === 1) {
+    return {
+      match: tied[0].video,
+      confidence: topScore >= 100 ? "high" : "medium",
+      ambiguous: false,
+      tied: [tied[0].video],
+      typedCount: typed.length,
+      rawCount: all.length,
+    };
+  }
+
+  return {
+    match: null,
+    confidence: null,
+    ambiguous: true,
+    tied: tied.map((entry) => entry.video),
+    typedCount: typed.length,
+    rawCount: all.length,
+  };
+}
+
+function formatCandidateList(videos) {
+  return videos
+    .slice(0, 4)
+    .map((v) => {
+      const y = getVideoYear(v);
+      return `${v.video_title || "未命名"}${y ? ` (${y})` : ""}`;
+    })
+    .join(" / ");
+}
+
+function formatEpisodeTag(parsed) {
+  const s = parsed?.season != null ? `S${String(parsed.season).padStart(2, "0")}` : "";
+  const e = parsed?.episode != null ? `E${String(parsed.episode).padStart(2, "0")}` : "";
+  return `${s}${e}` || "目标集";
 }
 
 export function createIdentifier(emosJson) {
@@ -112,7 +444,7 @@ export function createIdentifier(emosJson) {
     episodeCache.set(id, { at: Date.now(), episodes });
   }
 
-  async function searchVideos(cfg, query, type = "", pageSize = 12) {
+  async function searchVideos(cfg, query, type = "", pageSize = 20) {
     const params = new URLSearchParams({ title: query, page: "1", page_size: String(pageSize), with_media: "" });
     if (type) params.set("type", type);
     let listError = null;
@@ -121,6 +453,7 @@ export function createIdentifier(emosJson) {
       const list = await emosJson(cfg, "/api/video/list?" + params.toString());
       listItems = Array.isArray(list?.items) ? list.items : Array.isArray(list) ? list : [];
     } catch (e) {
+      if (e?.authFailed) throw e;
       listError = e;
     }
     if (listItems.length) return listItems;
@@ -133,6 +466,21 @@ export function createIdentifier(emosJson) {
     } catch (e) {
       if (e?.authFailed || listError?.authFailed) e.authFailed = true;
       throw e;
+    }
+  }
+
+  async function searchVideosByTmdbId(cfg, tmdbId, type = "") {
+    const id = parsePlainId(tmdbId);
+    if (!id) return [];
+    const params = new URLSearchParams({ tmdb_id: String(id), page: "1", page_size: "10", with_media: "" });
+    if (type) params.set("type", type);
+    try {
+      const list = await emosJson(cfg, "/api/video/list?" + params.toString());
+      const items = Array.isArray(list?.items) ? list.items : Array.isArray(list) ? list : [];
+      return items.filter((v) => Number(v?.tmdb_id) === id && (!type || !v.video_type || v.video_type === type));
+    } catch (e) {
+      if (e?.authFailed) throw e;
+      return [];
     }
   }
 
@@ -154,50 +502,183 @@ export function createIdentifier(emosJson) {
     return episodes;
   }
 
-  async function identifyFile(cfg, fileName) {
-    const parsed = parseUploadFileName(fileName);
-    if (parsed.directTarget) {
-      return { ...parsed.directTarget, label: "文件名中的目标编号", confidence: "high", parsed };
-    }
-    if (!parsed.searchTitle) return null;
-
-    const videos = await searchVideos(cfg, parsed.searchTitle, "", 8);
-    if (!videos.length) return null;
-
-    const normalizedQuery = normalizeForCompare(parsed.searchTitle);
-    const exact = videos.find((v) => normalizeForCompare(v.video_title) === normalizedQuery);
-
-    if (parsed.episode) {
-      const tv = (exact?.video_type === "tv" ? exact : null) || videos.find((v) => v.video_type === "tv");
-      if (!tv) return null;
-      const episodes = await fetchEpisodes(cfg, tv.video_id);
+  async function resolveMatchedVideo(cfg, video, parsed, confidence = "high") {
+    if (!video) return { target: null, reason: "" };
+    if (parsed.episode != null) {
+      const episodes = await fetchEpisodes(cfg, video.video_id);
       const match = findEpisodeMatch(episodes, parsed);
-      if (!match) return null;
+      if (!match) {
+        return {
+          target: null,
+          reason: `已匹配剧集《${video.video_title || video.video_id}》，但未找到 ${formatEpisodeTag(parsed)}`,
+        };
+      }
       const itemId = parsePlainId(match.item_id) || parsePlainId(match.episode_id);
-      if (!itemId) return null;
+      if (!itemId) {
+        return { target: null, reason: `剧集《${video.video_title || video.video_id}》缺少单集编号` };
+      }
       return {
-        itemType: "ve",
-        itemId,
-        label: `${tv.video_title || "电视剧"} S${String(match.season_number ?? parsed.season ?? 1).padStart(2, "0")}E${String(match.episode_number ?? parsed.episode).padStart(2, "0")}`,
-        confidence: "high",
-        parsed,
+        target: {
+          itemType: "ve",
+          itemId,
+          label: `${video.video_title || "电视剧"} S${String(match.season_number ?? parsed.season ?? 1).padStart(2, "0")}E${String(match.episode_number ?? parsed.episode).padStart(2, "0")}`,
+          confidence,
+          parsed,
+        },
+        reason: "",
       };
     }
 
-    const candidate = exact || (videos.length === 1 ? videos[0] : null);
-    if (candidate?.video_type === "movie") {
-      const itemId = parsePlainId(candidate.item_id) || parsePlainId(candidate.video_id);
-      if (!itemId) return null;
-      return {
+    const itemId = parsePlainId(video.item_id) || parsePlainId(video.video_id);
+    if (!itemId) {
+      return { target: null, reason: `影片《${video.video_title || "未知"}》缺少目标编号` };
+    }
+    const year = getVideoYear(video);
+    return {
+      target: {
         itemType: "vl",
         itemId,
-        label: candidate.video_title || "电影",
-        confidence: exact ? "high" : "medium",
+        label: `${video.video_title || "电影"}${year ? ` (${year})` : ""}`,
+        confidence,
+        parsed,
+      },
+      reason: "",
+    };
+  }
+
+  async function tryResolveFromVideos(cfg, videos, parsed) {
+    const picked = pickBestVideoMatch(videos, parsed);
+    if (picked.match) {
+      return await resolveMatchedVideo(cfg, picked.match, parsed, picked.confidence);
+    }
+    // 同名多部电视剧：若只有一部包含目标 SxxExx 集数，自动消歧
+    if (picked.ambiguous && parsed.episode != null && picked.tied.length <= 4) {
+      const epHits = [];
+      for (const candidate of picked.tied) {
+        const res = await resolveMatchedVideo(cfg, candidate, parsed, "medium");
+        if (res.target) epHits.push(res.target);
+      }
+      if (epHits.length === 1) {
+        return { target: epHits[0], reason: "" };
+      }
+    }
+    if (picked.ambiguous) {
+      return {
+        target: null,
+        ambiguous: true,
+        reason: `存在多个同名候选，请人工确认：${formatCandidateList(picked.tied)}`,
+      };
+    }
+    return { target: null, ambiguous: false, reason: "" };
+  }
+
+  async function identifyFileDetailed(cfg, fileName, context = {}) {
+    const parsed = parseUploadFileName(fileName, context);
+    if (parsed.directTarget) {
+      return {
+        target: { ...parsed.directTarget, label: "文件名中的目标编号", confidence: "high", parsed },
+        reason: "",
         parsed,
       };
     }
-    return null;
+
+    const expectedType = parsed.episode != null ? "tv" : "movie";
+    const typeLabel = expectedType === "tv" ? "剧集" : "电影";
+    let lastReason = "";
+
+    // 1. 优先使用 tmdb_id 精确直查 EMOS（彻底绕过中英文译名差异与重名冲突）
+    if (parsed.tmdbId) {
+      const byTmdb = await searchVideosByTmdbId(cfg, parsed.tmdbId, expectedType);
+      if (byTmdb.length) {
+        const resolved = await resolveMatchedVideo(cfg, byTmdb[0], parsed, "high");
+        if (resolved.target) return { ...resolved, parsed };
+        if (resolved.reason) lastReason = resolved.reason;
+      }
+    }
+
+    // 2. 依次用候选片名检索 EMOS（中文主片名优先，再回退英文/原名/完整名）
+    const triedQueries = [];
+    const triedNorms = new Set();
+    for (const query of parsed.searchTitles.slice(0, 5)) {
+      const norm = normalizeForCompare(query);
+      if (!norm || triedNorms.has(norm)) continue;
+      triedNorms.add(norm);
+      triedQueries.push(query);
+
+      const videos = await searchVideos(cfg, query, expectedType, 20);
+      if (!videos.length) continue;
+
+      const resolved = await tryResolveFromVideos(cfg, videos, parsed);
+      if (resolved.target) return { ...resolved, parsed };
+      if (resolved.ambiguous) {
+        return { target: null, reason: resolved.reason, parsed };
+      }
+      if (resolved.reason) lastReason = resolved.reason;
+    }
+
+    // 3. 若配置了 TMDb Key 且上述未命中（典型场景：纯英文文件名且无中文目录），借 TMDb 换取 tmdb_id 与中文片名再查 EMOS
+    if (cfg?.tmdbApiKey && parsed.searchTitles.length) {
+      const enriched = await enrichMediaMetadata(cfg, {
+        searchTitle: parsed.searchTitle,
+        searchTitles: parsed.searchTitles,
+        season: parsed.season,
+        episode: parsed.episode,
+        year: parsed.year,
+      });
+      if (enriched) {
+        const enrichedParsed = {
+          ...parsed,
+          tmdbId: enriched.tmdbId || parsed.tmdbId,
+          year: parsed.year || (Number(enriched.year) || null),
+          searchTitles: [
+            ...[enriched.series, enriched.name, enriched.originalTitle].filter(Boolean),
+            ...parsed.searchTitles,
+          ],
+        };
+        if (enriched.tmdbId) {
+          const byTmdb = await searchVideosByTmdbId(cfg, enriched.tmdbId, expectedType);
+          if (byTmdb.length) {
+            const resolved = await resolveMatchedVideo(cfg, byTmdb[0], enrichedParsed, "high");
+            if (resolved.target) return { ...resolved, parsed: enrichedParsed };
+            if (resolved.reason) lastReason = resolved.reason;
+          }
+        }
+        const localizedTitle = enriched.series || enriched.name || "";
+        const locNorm = normalizeForCompare(localizedTitle);
+        if (localizedTitle && locNorm && !triedNorms.has(locNorm)) {
+          triedQueries.push(localizedTitle);
+          const videos = await searchVideos(cfg, localizedTitle, expectedType, 20);
+          if (videos.length) {
+            const resolved = await tryResolveFromVideos(cfg, videos, enrichedParsed);
+            if (resolved.target) return { ...resolved, parsed: enrichedParsed };
+            if (resolved.reason) lastReason = resolved.reason;
+          }
+        }
+      }
+    }
+
+    if (!parsed.searchTitles.length && !parsed.tmdbId) {
+      return { target: null, reason: "未能从文件名或目录路径提取有效片名", parsed };
+    }
+    if (lastReason) {
+      return { target: null, reason: lastReason, parsed };
+    }
+    const triedText = triedQueries.length ? `（已搜索：${triedQueries.slice(0, 3).join(" / ")}）` : "";
+    const noCjkHint =
+      triedQueries.length && !triedQueries.some(hasCjkText) && !cfg?.tmdbApiKey
+        ? "；EMOS 仅按中文片名索引，可保留中文目录名或配置 tmdbApiKey"
+        : "";
+    return {
+      target: null,
+      reason: `EMOS 未找到匹配${typeLabel}${triedText}${noCjkHint}`,
+      parsed,
+    };
   }
 
-  return { identifyFile, searchVideos, fetchSeasons, fetchEpisodes };
+  async function identifyFile(cfg, fileName, context = {}) {
+    const res = await identifyFileDetailed(cfg, fileName, context);
+    return res.target;
+  }
+
+  return { identifyFile, identifyFileDetailed, searchVideos, searchVideosByTmdbId, fetchSeasons, fetchEpisodes };
 }

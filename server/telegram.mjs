@@ -424,6 +424,7 @@ function buildManualItemView(item) {
   const text = [
     `📄 文件：${item.name}`,
     `路径：${item.relativePath}`,
+    item.sourcePath ? `来源：${item.sourcePath}` : "",
     `阶段：${item.stage === "needs_manual" ? "需人工指定目标" : item.stage}`,
     `当前目标：${targetStr}`,
     item.error ? `错误：${item.error}` : "",
@@ -952,9 +953,12 @@ async function handlePendingInput(cfg, chatId, userId, text, pending) {
         });
         return;
       }
-      const videos = await identifier.searchVideos(cfg, text, "", 8);
+      const tmdbDirect = text.match(/^tmdb(?:id)?[-_:= ]?(\d+)$/i);
+      const videos = tmdbDirect
+        ? await identifier.searchVideosByTmdbId(cfg, Number(tmdbDirect[1]), "")
+        : await identifier.searchVideos(cfg, text, "", 8);
       if (!videos.length) {
-        await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: `未搜索到「${text}」，请换个关键词重试，或直接发送 ve-xxx / vl-xxx（/cancel 取消）。` });
+        await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: `未搜索到「${text}」，请换个关键词重试，或直接发送 ve-xxx / vl-xxx / tmdb-xxx（/cancel 取消）。` });
         return;
       }
       await telegramApi(cfg, "sendMessage", {

@@ -25,10 +25,7 @@ import {
 import { enrichMediaMetadata } from "./enrich.mjs";
 import { preprocessDownloadInput, resolveQuarkShareToAlistItems } from "./quark.mjs";
 import {
-  cleanMediaTitle,
-  isTechOnlyTitle,
-  parseChineseNumber,
-  parseMediaEpisode,
+  analyzeMediaFile,
   safeDownloadName,
   subtitleCompanionMoves,
   suggestMediaRename,
@@ -482,54 +479,30 @@ async function downloadQbittorrentLink(cfg, item, outputDir, onProgress, onState
 
 // ---------- 重命名 + TMDb 联网补全 + 伴随字幕 ----------
 
-async function renameAndEnrichVideo(cfg, filePath, outputDir, sourceHint) {
-  if (cfg.aria2AutoRename === false) return filePath;
+async function renameAndEnrichVideo(cfg, filePath, outputDir, sourceHint, { extraHints = [] } = {}) {
   const renameOptions = {
     format: cfg.aria2RenameFormat,
     titleCase: cfg.aria2RenameTitleCase === true,
+    language: cfg.aria2RenameLanguage || "zh-CN",
+    extraHints,
   };
+  let enriched = null;
+
+  if (cfg.aria2AutoRename === false) {
+    return { finalPath: filePath, enriched: null };
+  }
+
   let suggestion = suggestMediaRename(filePath, outputDir, sourceHint, cfg.aria2RenameStyle, renameOptions);
 
   if (cfg.aria2RenameEnrich === true && cfg.tmdbApiKey) {
     try {
-      const oldName = basename(filePath);
-      const ext = extname(oldName);
-      const stem = ext ? oldName.slice(0, -ext.length) : oldName;
-      const hint = String(sourceHint || "");
-      let hintPath = hint;
-      try {
-        hintPath = decodeURIComponent(new URL(hint).pathname || "");
-      } catch {
-        try {
-          hintPath = decodeURIComponent(hint);
-        } catch {
-          hintPath = hint;
-        }
-      }
-      const relParts = dirname(relative(outputDir, filePath).replace(/\\/g, "/"))
-        .split("/")
-        .filter((p) => p && p !== ".")
-        .reverse();
-      const hintParts = hintPath.split("/").filter(Boolean).slice(0, -1).reverse();
-      const contextNames = [...relParts, ...hintParts];
-      const combined = [...contextNames, stem].join(" ");
-      let parsed = parseMediaEpisode(combined);
-      if (!parsed && /^\d{1,4}$/.test(stem)) {
-        const sm = combined.match(/(?:\bS0*(\d{1,2})\b|\bSeason\s*0*(\d{1,2})\b|第\s*([零〇一二两三四五六七八九十\d]{1,4})\s*[季部])/i);
-        const season = sm ? parseChineseNumber(sm[1] || sm[2] || sm[3]) : 1;
-        parsed = { season: Number.isFinite(season) ? season : 1, episode: Number(stem) };
-      }
-      const stemTitle = cleanMediaTitle(stem);
-      const searchTitle = !isTechOnlyTitle(stemTitle)
-        ? stemTitle
-        : contextNames
-            .map(cleanMediaTitle)
-            .find((t) => t && !/^\d+$/.test(t) && !isTechOnlyTitle(t)) || stemTitle;
-
-      const enriched = await enrichMediaMetadata(cfg, {
-        searchTitle,
-        season: parsed?.season,
-        episode: parsed?.episode,
+      const analysis = analyzeMediaFile(filePath, outputDir, sourceHint, renameOptions);
+      enriched = await enrichMediaMetadata(cfg, {
+        searchTitle: analysis.searchTitle,
+        searchTitles: analysis.searchTitles,
+        season: analysis.season,
+        episode: analysis.episode,
+        year: analysis.year,
       });
       if (enriched) {
         suggestion = suggestMediaRename(filePath, outputDir, sourceHint, cfg.aria2RenameStyle, {
@@ -542,7 +515,7 @@ async function renameAndEnrichVideo(cfg, filePath, outputDir, sourceHint) {
     }
   }
 
-  if (!suggestion.changed) return filePath;
+  if (!suggestion.changed) return { finalPath: filePath, enriched };
   const renamedPath = uniqueLocalPath(join(dirname(filePath), suggestion.suggestedName));
   renameSync(filePath, renamedPath);
 
@@ -558,7 +531,7 @@ async function renameAndEnrichVideo(cfg, filePath, outputDir, sourceHint) {
       /* 伴随字幕改名失败不阻塞主流程 */
     }
   }
-  return renamedPath;
+  return { finalPath: renamedPath, enriched };
 }
 
 // ---------- 持久化下载队列 ----------
@@ -616,6 +589,7 @@ function persistAria2Queue({ force = false } = {}) {
         sourcePath: item.sourcePath || "",
         alistBase: item.alistBase || "",
         alistPath: item.alistPath || "",
+        quarkTitle: item.quarkTitle || "",
         fromInbox: Boolean(item.fromInbox),
         downloader: item.downloader === "qbittorrent" ? "qbittorrent" : "aria2",
         qbittorrentHash: item.qbittorrentHash || "",
@@ -773,6 +747,7 @@ export async function enqueueDownloadLinks(rawInput, { fromInbox = false, autoSt
       sourcePath: item.sourcePath || "",
       alistBase: item.alistBase || "",
       alistPath: item.alistPath || "",
+      quarkTitle: item.quarkTitle || "",
       fromInbox: itemFromInbox,
       downloader: item.downloader === "qbittorrent" ? "qbittorrent" : "aria2",
       qbittorrentHash: "",
@@ -960,22 +935,31 @@ async function runDownloadQueue(taskId) {
         const activeItem = task.queue.find((entry) => entry.id === itemId);
         if (activeItem) {
           const freshCfg = loadConfig();
-          const finalPaths = [];
+          const processedFiles = [];
+          const sourceHint = activeItem.sourcePath || activeItem.alistPath || activeItem.url;
+          const extraHints = activeItem.quarkTitle ? [activeItem.quarkTitle] : [];
           for (const downloadedPath of result.paths) {
-            const finalPath = await renameAndEnrichVideo(
+            const originalName = basename(downloadedPath);
+            const { finalPath, enriched } = await renameAndEnrichVideo(
               freshCfg,
               downloadedPath,
               outputDir,
-              activeItem.sourcePath || activeItem.url
+              sourceHint,
+              { extraHints }
             );
-            finalPaths.push(finalPath);
+            processedFiles.push({
+              finalPath,
+              originalName,
+              tmdbId: enriched?.tmdbId || null,
+              mediaType: enriched?.mediaType || "",
+            });
           }
-          const primaryPath = finalPaths[0] || filePath;
+          const primaryPath = processedFiles[0]?.finalPath || filePath;
           Object.assign(activeItem, {
             status: "success",
             progress: 100,
             localPath: primaryPath,
-            name: finalPaths.length > 1 ? `${activeItem.name} (${finalPaths.length} 个视频)` : basename(primaryPath),
+            name: processedFiles.length > 1 ? `${activeItem.name} (${processedFiles.length} 个视频)` : basename(primaryPath),
             path: basename(primaryPath),
           });
           if (activeItem.fromInbox && freshCfg.alistDeleteAfterDownload === true && activeItem.alistBase && activeItem.alistPath) {
@@ -984,9 +968,14 @@ async function runDownloadQueue(taskId) {
             });
           }
           if (onDownloadedFilesHook) {
-            const entries = finalPaths.map((p) => ({
-              relativePath: relative(outputDir, p).replace(/\\/g, "/"),
-              name: basename(p),
+            const entries = processedFiles.map(({ finalPath, originalName, tmdbId, mediaType }) => ({
+              relativePath: relative(outputDir, finalPath).replace(/\\/g, "/"),
+              name: basename(finalPath),
+              sourcePath: activeItem.sourcePath || activeItem.alistPath || "",
+              originalName,
+              quarkTitle: activeItem.quarkTitle || "",
+              tmdbId,
+              mediaType,
             }));
             onDownloadedFilesHook(entries);
           }

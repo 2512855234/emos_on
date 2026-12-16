@@ -1,6 +1,7 @@
 import {
   DEFAULT_REPLACEMENTS,
   RENAME_FULL_TEMPLATE,
+  extractTitleCandidates,
   formatMediaName,
   strTitleCase,
   subtitleCompanionMoves,
@@ -118,6 +119,95 @@ const enrichedIdempotent = suggestMediaRename("/downloads/Game of Thrones - S01E
   overrides: { series: "game of thrones", title: "the kingsroad" },
 });
 check("自定义模板 + 补全二次运行保持幂等", enrichedIdempotent.changed, false);
+
+// ---------- 电影重命名 + 双语目录 + 防误判 + 剧集下划线/前缀修复 ----------
+const movie1080 = suggestMediaRename(
+  "/downloads/Possible.Love.2026.1080p.NF.WEB-DL.DDP5.1.DUAL.Atmos.H.264.mkv",
+  ROOT,
+  "/夸克/可能的爱 가능한 사랑 (2026)/Possible.Love.2026.1080p.NF.WEB-DL.DDP5.1.DUAL.Atmos.H.264.mkv",
+  "compact"
+);
+check("电影 compact：英文文件名 + 中韩双语父目录 → 中文片名+年份+分辨率", movie1080.suggestedName, "可能的爱 (2026) - 1080p.mkv");
+
+const movie2160 = suggestMediaRename(
+  "/downloads/Possible.Love.2026.2160p.NF.WEB-DL.H.265.HDR.DDP5.1.Atmos.mkv",
+  ROOT,
+  "/夸克/可能的爱 가능한 사랑 (2026)/Possible.Love.2026.2160p.NF.WEB-DL.H.265.HDR.DDP5.1.Atmos.mkv",
+  "compact"
+);
+check("电影 compact：同影片 2160p 版本不与 1080p 冲突", movie2160.suggestedName, "可能的爱 (2026) - 2160p.mkv");
+
+const movieIdempotent = suggestMediaRename(
+  "/downloads/可能的爱 (2026) - 1080p.mkv",
+  ROOT,
+  "/夸克/可能的爱 가능한 사랑 (2026)/Possible.Love.2026.1080p.NF.WEB-DL.DDP5.1.DUAL.Atmos.H.264.mkv",
+  "compact"
+);
+check("电影 compact：二次运行保持幂等", movieIdempotent.changed, false);
+
+const moviePlain = suggestMediaRename("/downloads/流浪地球.mkv", ROOT, "", "compact");
+check("电影 compact：无年份无分辨率无多余空格且幂等", moviePlain.suggestedName === "流浪地球.mkv" && moviePlain.changed === false, true);
+
+const movieFull = suggestMediaRename(
+  "/downloads/Possible.Love.2026.2160p.NF.WEB-DL.H.265.HDR.DDP5.1.Atmos.mkv",
+  ROOT,
+  "/夸克/可能的爱 가능한 사랑 (2026)/Possible.Love.2026.2160p.NF.WEB-DL.H.265.HDR.DDP5.1.Atmos.mkv",
+  "full"
+);
+check("电影 full：保留完整技术标签", movieFull.suggestedName, "可能的爱 (2026).2160p.NF.WEB-DL.H.265.HDR.DDP5.1.Atmos.mkv");
+
+const movieCustomTvFormat = suggestMediaRename(
+  "/downloads/Possible.Love.2026.1080p.mkv",
+  ROOT,
+  "/夸克/可能的爱 (2026)/Possible.Love.2026.1080p.mkv",
+  "compact",
+  { format: "{series} - S{season:02}E{episode:02}{extension}" }
+);
+check("电影遇到剧集专属自定义模板时自动回退电影模板", movieCustomTvFormat.suggestedName, "可能的爱 (2026) - 1080p.mkv");
+
+const movie1917 = suggestMediaRename("/downloads/1917.2019.1080p.BluRay.mkv", ROOT, "", "compact");
+check("纯数字片名电影（1917）保留片名与正确年份", movie1917.suggestedName, "1917 (2019) - 1080p.mkv");
+
+const movieWallE = suggestMediaRename("/downloads/WALL-E (2008).mkv", ROOT, "", "compact");
+check("WALL-E (2008) 不误判为第 2008 集", movieWallE.suggestedName, "WALL-E (2008).mkv");
+
+const directTargetMovie = suggestMediaRename("/downloads/vl-201892.mkv", ROOT, "/夸克/可能的爱 (2026)/vl-201892.mkv", "compact");
+check("直接目标编号 vl-201892 跳过重命名", directTargetMovie.changed, false);
+
+const underscoreEp = suggestMediaRename(
+  "/downloads/S01E02_Hide and Seek.mp4",
+  ROOT,
+  "/夸克/鹰眼 (2021)/S01E02_Hide and Seek.mp4",
+  "compact"
+);
+check("剧集下划线边界 S01E02_Hide and Seek 从父目录补全剧名", underscoreEp.suggestedName, "鹰眼-s01e02.mp4");
+
+const yearPrefixEp = suggestMediaRename(
+  "/downloads/2021.S01E03.Echoes.1080p.V3.mp4",
+  ROOT,
+  "/夸克/鹰眼 Hawkeye (2021)/2021.S01E03.Echoes.1080p.V3.mp4",
+  "compact"
+);
+check("年份前缀剧集 2021.S01E03.Echoes 从双语父目录提取中文剧名", yearPrefixEp.suggestedName, "鹰眼-s01e03.mp4");
+
+const enToZhTv = suggestMediaRename(
+  "/downloads/The.Capture.S02E03.1080p.WEB-DL.mkv",
+  ROOT,
+  "/夸克/真相捕捉/第二季/The.Capture.S02E03.1080p.WEB-DL.mkv",
+  "compact"
+);
+check("英文剧集文件名配合中文父目录自动升级为中文剧名", enToZhTv.suggestedName, "真相捕捉-s02e03.mkv");
+
+const genericRootGuard = suggestMediaRename(
+  "/downloads/S01E01_Never Meet Your Heroes.mp4",
+  ROOT,
+  "/夸克/S01E01_Never Meet Your Heroes.mp4",
+  "compact"
+);
+check("网盘根目录「夸克」不会被误当成剧名", genericRootGuard.changed, false);
+
+check("双语拆解保留合法中英混排片名 F1：狂飙飞车", extractTitleCandidates("F1：狂飙飞车").primary, "F1：狂飙飞车");
+check("双语拆解保留续集数字 流浪地球2 The Wandering Earth II", extractTitleCandidates("流浪地球2 The Wandering Earth II").cjk, "流浪地球2");
 
 console.log(failed ? `\n${failed} 个用例失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);
