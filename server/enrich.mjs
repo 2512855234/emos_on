@@ -1,5 +1,5 @@
 // 联网补全：用 TMDb 搜索剧集/电影，补齐剧名（series）、集标题（title）、年份（year）。
-// 纯增量功能：任何失败都静默降级，调用方继续用本地解析结果，不影响流水线。
+// 纯增量功能：任何失败都静默降级，调用方继续用本地解析结果，不影响自动队列。
 import { formatMediaName, strTitleCase, strReplace, DEFAULT_REPLACEMENTS } from "./rename.mjs";
 
 const TMDB_API = "https://api.themoviedb.org/3";

@@ -3,41 +3,41 @@ import { loadConfig, migrateLegacyToken } from "./config.mjs";
 import { restoreDownloadQueue, setOnDownloadedFilesHook, shutdownDownloader } from "./downloader.mjs";
 import { runEmosSelfTest } from "./emos.mjs";
 import {
-  addPipelineItem,
-  restorePipeline,
-  resumePipelineAfterAuth,
-  runPipeline,
-  setPipelineNotifier,
-  shutdownPipeline,
-} from "./pipeline.mjs";
-import {
-  notifyPipelineEvent,
   notifyTelegram,
+  notifyUploadQueueEvent,
   startTelegramPolling,
   stopTelegramPolling,
 } from "./telegram.mjs";
+import {
+  addUploadQueueItem,
+  restoreUploadQueue,
+  resumeUploadQueueAfterAuth,
+  runUploadQueue,
+  setUploadQueueNotifier,
+  shutdownUploadQueue,
+} from "./upload-queue.mjs";
 
 migrateLegacyToken();
 
-// 下载完成后自动推进服务端流水线（识别 → 上传 → 清理）
+// 下载完成后自动加入上传队列（重命名/补全已在下载完成后执行 → 自动识别 → 串行上传 → 清理）
 setOnDownloadedFilesHook((files) => {
   for (const file of files) {
-    addPipelineItem(file.relativePath, file.name);
+    addUploadQueueItem(file.relativePath, file.name);
   }
-  runPipeline();
+  runUploadQueue();
 });
 
-// 流水线事件（批次结束 / 认证失效）推送到 Telegram 白名单用户
-setPipelineNotifier(notifyPipelineEvent);
+// 队列事件（批次完成 / 认证失效）推送到 Telegram 白名单用户
+setUploadQueueNotifier(notifyUploadQueueEvent);
 
 const cfg = loadConfig();
 
 const { host, port } = await startCallbackServer({
   onTokenSaved: async () => {
-    const res = await resumePipelineAfterAuth();
+    const res = await resumeUploadQueueAfterAuth();
     const freshCfg = loadConfig();
     if (res.ok) {
-      await notifyTelegram(freshCfg, `✅ 快捷登录成功，EMOS 连通自检通过（${res.check.host}），自动流水线已恢复。`);
+      await notifyTelegram(freshCfg, `✅ 快捷登录成功，EMOS 连通自检通过（${res.check.host}），自动队列已恢复。`);
     } else {
       await notifyTelegram(freshCfg, `⚠️ 快捷登录已保存 Token，但自检未通过：${res.check.message}`);
     }
@@ -50,7 +50,7 @@ if (!cfg.baseUrl || cfg.baseUrl.includes("你的emos地址")) {
 }
 
 restoreDownloadQueue();
-restorePipeline();
+restoreUploadQueue();
 
 if (cfg.telegramPollingEnabled && cfg.telegramBotToken) {
   startTelegramPolling();
@@ -69,7 +69,7 @@ async function gracefulShutdown(signal) {
   shuttingDown = true;
   console.log(`收到 ${signal}，正在优雅退出…`);
   stopTelegramPolling();
-  shutdownPipeline();
+  shutdownUploadQueue();
   shutdownDownloader();
   await stopCallbackServer().catch(() => {});
   process.exit(0);

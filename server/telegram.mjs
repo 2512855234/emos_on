@@ -7,7 +7,6 @@ import {
   loadConfig,
   normalizeTelegramUserIds,
   saveAuthToken,
-  saveConfig,
 } from "./config.mjs";
 import {
   clearInactiveDownloads,
@@ -34,19 +33,18 @@ import {
 } from "./emos.mjs";
 import { parsePlainId } from "./identify.mjs";
 import {
-  clearDonePipelineItems,
-  deletePipelineItem,
-  getManualPipelineItems,
-  getPipelineItemById,
-  getPipelinePublic,
+  clearDoneUploadItems,
+  deleteUploadQueueItem,
+  getManualUploadItems,
+  getUploadQueueItemById,
+  getUploadQueuePublic,
   identifier,
-  renamePipelineItem,
-  resumePipelineAfterAuth,
-  retryAllFailedPipelineItems,
-  retryPipelineItem,
-  runPipeline,
-  setManualTarget,
-} from "./pipeline.mjs";
+  renameUploadQueueItem,
+  resumeUploadQueueAfterAuth,
+  retryAllFailedUploadItems,
+  retryUploadQueueItem,
+  setManualUploadTarget,
+} from "./upload-queue.mjs";
 
 const TG_API_TIMEOUT_MS = 15000;
 const TG_POLL_TIMEOUT_SEC = 25;
@@ -168,23 +166,23 @@ export async function notifyTelegram(cfg, text, replyMarkup = undefined) {
       if (replyMarkup) payload.reply_markup = replyMarkup;
       await telegramApi(current, "sendMessage", payload);
     } catch {
-      /* 通知失败静默，不阻断流水线 */
+      /* 通知失败静默，不阻断队列 */
     }
   }
 }
 
-export async function notifyPipelineEvent(event) {
+export async function notifyUploadQueueEvent(event) {
   const cfg = loadConfig();
   if (event?.type === "auth_required") {
     await notifyTelegram(
       cfg,
-      `⚠️ EMOS 登录已失效，自动流水线已暂停。\n原因：${event.message}\n\n请发送 /login 获取快捷登录链接，或直接发送 /token <新Token> 恢复。`
+      `⚠️ EMOS 登录已失效，自动上传队列已暂停。\n原因：${event.message}\n\n请发送 /login 获取快捷登录链接，或直接发送 /token <新Token> 恢复。`
     );
     return;
   }
   if (event?.type === "batch_done" && event.batch) {
     const { success, manual, failed } = event.batch;
-    const text = `📦 流水线批次结束：成功 ${success} · 需人工 ${manual} · 失败 ${failed}`;
+    const text = `📦 自动上传完成：成功 ${success} · 需人工 ${manual} · 失败 ${failed}`;
     const markup =
       manual || failed
         ? { inline_keyboard: [[{ text: "🛠 处理异常/未识别项", callback_data: "mn:list" }]] }
@@ -198,14 +196,13 @@ export async function syncTelegramCommands(cfg) {
   try {
     await telegramApi(cfg, "setMyCommands", {
       commands: [
-        { command: "dl", description: "投递直链 / AList / PT 链接下载并自动上传" },
-        { command: "status", description: "查看下载队列与上传流水线状态" },
+        { command: "dl", description: "投递直链 / AList / PT 链接自动排队下载上传" },
+        { command: "status", description: "查看下载与自动上传队列状态" },
         { command: "manual", description: "处理未识别或上传失败的文件" },
         { command: "watch", description: "片单管理（浏览/订阅/新建/编辑/增删片）" },
         { command: "add", description: "搜索影视并快速加入片单" },
-        { command: "pipeline", description: "开关自动流水线（on / off）" },
         { command: "login", description: "生成 EMOS 快捷登录回调链接" },
-        { command: "token", description: "直接更新 EMOS Token 并恢复流水线" },
+        { command: "token", description: "直接更新 EMOS Token 并恢复队列" },
         { command: "check", description: "自检 EMOS、aria2、qBittorrent 连通性" },
         { command: "config", description: "查看当前运行配置（脱敏）" },
         { command: "id", description: "查看你的 Telegram user id" },
@@ -320,12 +317,11 @@ function normalizeTags(raw) {
 // ---------- 状态面板 ----------
 
 function buildStatusView() {
-  const cfg = loadConfig();
   const dl = getDownloadStatusSummary();
-  const pipe = getPipelinePublic();
-  const lines = ["📊 EMOS 运行状态", ""];
+  const up = getUploadQueuePublic();
+  const lines = ["📊 EMOS 自动队列状态", ""];
 
-  // 下载状态
+  // 下载阶段
   const dlStateLabel = dl.paused ? "已暂停" : dl.counts.downloading ? "下载中" : dl.counts.queued ? "排队中" : "空闲";
   lines.push(`【下载队列】${dlStateLabel}`);
   lines.push(
@@ -344,25 +340,23 @@ function buildStatusView() {
     lines.push(`  失败示例：${dl.failedItems[0].name} (${clipText(dl.failedItems[0].error, 80)})`);
   }
 
-  // 流水线状态
-  const pipeState =
-    cfg.pipelineEnabled === false
-      ? "已关闭"
-      : pipe.status === "auth_required"
-        ? "⚠️ 需重新登录"
-        : pipe.status === "running"
-          ? "运行中"
-          : "空闲";
+  // 自动识别与上传阶段
+  const upState =
+    up.status === "auth_required"
+      ? "⚠️ 需重新登录"
+      : up.status === "running"
+        ? "运行中"
+        : "空闲";
   lines.push("");
-  lines.push(`【自动上传流水线】${pipeState}`);
+  lines.push(`【自动上传队列】${upState}`);
   lines.push(
-    `  待识别 ${pipe.counts.pending_identify} · 待上传 ${pipe.counts.identified} · 上传中 ${pipe.counts.uploading} · 已完成 ${pipe.counts.done}`
+    `  待识别 ${up.counts.pending_identify} · 待上传 ${up.counts.identified} · 上传中 ${up.counts.uploading} · 已完成 ${up.counts.done}`
   );
-  if (pipe.counts.needs_manual || pipe.counts.failed) {
-    lines.push(`  ⚠️ 需人工 ${pipe.counts.needs_manual} · 上传失败 ${pipe.counts.failed}`);
+  if (up.counts.needs_manual || up.counts.failed) {
+    lines.push(`  ⚠️ 需人工 ${up.counts.needs_manual} · 上传失败 ${up.counts.failed}`);
   }
-  if (pipe.currentUpload) {
-    lines.push(`  正在上传：${pipe.currentUpload.name} (${pipe.currentUpload.progress}%)`);
+  if (up.currentUpload) {
+    lines.push(`  正在上传：${up.currentUpload.name} (${up.currentUpload.progress}%)`);
   }
 
   const keyboard = [
@@ -373,7 +367,7 @@ function buildStatusView() {
     ],
     [
       { text: "🧹 清空已完成", callback_data: "st:clear" },
-      { text: `🛠 异常项 (${pipe.counts.needs_manual + pipe.counts.failed})`, callback_data: "mn:list" },
+      { text: `🛠 异常项 (${up.counts.needs_manual + up.counts.failed})`, callback_data: "mn:list" },
     ],
   ];
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: keyboard } };
@@ -382,7 +376,7 @@ function buildStatusView() {
 // ---------- 异常 / 人工选目标交互 ----------
 
 function buildManualListView() {
-  const items = getManualPipelineItems();
+  const items = getManualUploadItems();
   if (!items.length) {
     return {
       text: "✅ 当前没有需要人工处理或上传失败的文件。",
@@ -638,10 +632,10 @@ async function handleTelegramMessage(cfg, message) {
       }
       case "clear": {
         const dlRemoved = clearInactiveDownloads();
-        const pipeRemoved = clearDonePipelineItems();
+        const upRemoved = clearDoneUploadItems();
         await telegramApi(cfg, "sendMessage", {
           chat_id: chatId,
-          text: `🧹 已清空：下载队列 ${dlRemoved} 项 · 流水线已完成 ${pipeRemoved} 项。`,
+          text: `🧹 已清空：下载队列 ${dlRemoved} 项 · 上传队列已完成 ${upRemoved} 项。`,
         });
         return;
       }
@@ -650,9 +644,6 @@ async function handleTelegramMessage(cfg, message) {
         await telegramApi(cfg, "sendMessage", { chat_id: chatId, ...view });
         return;
       }
-      case "pipeline":
-        await handlePipelineToggle(cfg, chatId, arg);
-        return;
       case "login":
         await handleLoginCommand(cfg, chatId);
         return;
@@ -687,13 +678,12 @@ async function sendHelp(cfg, chatId) {
   await telegramApi(cfg, "sendMessage", {
     chat_id: chatId,
     text: [
-      "EMOS 服务端助手（上传流水线 + 片单管理）",
+      "EMOS 服务端助手（自动下载上传队列 + 片单管理）",
       "",
-      "【上传与下载链路】",
-      "/dl <链接> - 投递直链 / AList 目录 / PT 磁力或种子（支持多行或直接粘贴链接）",
-      "/status - 查看下载进度与自动上传流水线（附暂停/恢复/重试按钮）",
+      "【自动下载与上传】",
+      "/dl <链接> - 投递直链 / AList 目录 / PT 磁力或种子，自动排队下载并重命名上传（也支持直接粘贴链接）",
+      "/status - 查看下载与自动上传队列状态（附暂停/恢复/重试按钮）",
       "/manual - 处理未识别或上传失败的文件（绑定目标/重命名/重试/删除）",
-      "/pipeline [on|off] - 查看或开关自动识别上传流水线",
       "/pause /resume /clear - 暂停、恢复/重试失败项、清空已完成项",
       "",
       "【片单管理】",
@@ -703,7 +693,7 @@ async function sendHelp(cfg, chatId) {
       "",
       "【认证与状态】",
       "/login - 生成 EMOS 快捷登录链接（经 /callback 自动保存）",
-      "/token <token或回调URL> - 直接更新 EMOS Token 并恢复流水线",
+      "/token <token或回调URL> - 直接更新 EMOS Token 并恢复队列",
       "/check - 检查 EMOS、aria2、qBittorrent 与 TMDb 状态",
       "/config - 查看当前脱敏配置",
       "/id - 查看 Telegram user id",
@@ -715,58 +705,23 @@ async function handleDownloadCommand(cfg, chatId, rawLink) {
   if (!rawLink) {
     await telegramApi(cfg, "sendMessage", {
       chat_id: chatId,
-      text: "用法：/dl 链接（支持直链、AList/OpenList 目录、magnet 或 .torrent，可多行粘贴）",
+      text: "用法：/dl 链接（支持直链、AList/OpenList 目录、magnet 或 .torrent，可多行粘贴，提交后自动排队下载并上传）",
     });
     return;
   }
-  const { links, added, skipped, paused } = await enqueueDownloadLinks(rawLink);
+  const { links, added, skipped } = await enqueueDownloadLinks(rawLink);
   if (!added && skipped) {
-    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "这些链接已在下载队列中，未重复添加。" });
+    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "这些链接已在队列中，未重复添加。" });
     return;
   }
   const ptCount = links.filter((i) => i.downloader === "qbittorrent").length;
   const names = links.slice(0, 10).map((item) => `• ${item.name}`).join("\n");
   const lines = [
-    `已添加 ${added} 项到下载队列${skipped ? `（跳过 ${skipped} 项重复）` : ""}${ptCount ? `，含 ${ptCount} 项 PT(qB)` : ""}。`,
+    `已加入自动队列 ${added} 项${skipped ? `（跳过 ${skipped} 项重复）` : ""}${ptCount ? `，含 ${ptCount} 项 PT(qB)` : ""}，将按顺序下载并自动重命名上传。`,
     names,
     links.length > 10 ? `…等共 ${links.length} 项` : "",
-    paused ? "\n⚠️ 当前下载队列处于暂停状态，点击下方按钮即可恢复。" : "",
   ].filter(Boolean);
-  const markup = paused
-    ? { inline_keyboard: [[{ text: "▶️ 立即恢复下载", callback_data: "st:resume" }]] }
-    : undefined;
-  await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: clipText(lines.join("\n")), reply_markup: markup });
-}
-
-async function handlePipelineToggle(cfg, chatId, arg) {
-  const current = cfg.pipelineEnabled !== false;
-  const value = String(arg || "").toLowerCase();
-  if (["on", "true", "开", "启用"].includes(value)) {
-    saveConfig({ pipelineEnabled: true });
-    if (getPipelinePublic().status === "auth_required") {
-      const res = await resumePipelineAfterAuth();
-      if (!res.ok) {
-        await telegramApi(cfg, "sendMessage", {
-          chat_id: chatId,
-          text: `自动流水线已开启，但 EMOS 自检未通过：${res.check.message}\n请先 /login 或 /token 更新凭证。`,
-        });
-        return;
-      }
-    } else {
-      runPipeline();
-    }
-    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "自动流水线已开启。" });
-    return;
-  }
-  if (["off", "false", "关", "停用"].includes(value)) {
-    saveConfig({ pipelineEnabled: false });
-    await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "自动流水线已关闭（不影响当前已提交的下载）。" });
-    return;
-  }
-  await telegramApi(cfg, "sendMessage", {
-    chat_id: chatId,
-    text: `当前自动流水线：${current ? "开启" : "关闭"}。\n用法：/pipeline on 或 /pipeline off`,
-  });
+  await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: clipText(lines.join("\n")) });
 }
 
 async function handleLoginCommand(cfg, chatId) {
@@ -798,11 +753,11 @@ async function handleTokenCommand(cfg, chatId, messageId, rawArg) {
     return;
   }
   saveAuthToken(token);
-  const res = await resumePipelineAfterAuth();
+  const res = await resumeUploadQueueAfterAuth();
   if (res.ok) {
     await telegramApi(cfg, "sendMessage", {
       chat_id: chatId,
-      text: `✅ Token 已保存，EMOS 连通自检通过（${res.check.host}），自动流水线已就绪。`,
+      text: `✅ Token 已保存，EMOS 连通自检通过（${res.check.host}），自动队列已就绪。`,
     });
   } else {
     await telegramApi(cfg, "sendMessage", {
@@ -844,8 +799,8 @@ async function handleConfigCommand(cfg, chatId) {
     `• 自动重命名：${cfg.aria2AutoRename !== false ? "开" : "关"}（风格：${cfg.aria2RenameStyle}，模板：${cfg.aria2RenameFormat || "默认"}）`,
     `• Title Case：${cfg.aria2RenameTitleCase ? "开" : "关"} · 伴随字幕：${cfg.aria2RenameSubtitle !== false ? "开" : "关"}`,
     `• TMDb 补全：${cfg.aria2RenameEnrich ? "开" : "关"}（语言：${cfg.aria2RenameLanguage || "zh-CN"}，Key：${cfg.tmdbApiKey ? "已配置" : "未配置"}）`,
-    `• 上传后删本地：${cfg.aria2DeleteAfterUpload !== false ? "开" : "关"} · 流水线：${cfg.pipelineEnabled !== false ? "开" : "关"}`,
-    `• 上传存储：${cfg.pipelineStorage || "zn_r2_upload"}`,
+    `• 上传后删本地：${cfg.aria2DeleteAfterUpload !== false ? "开" : "关"}`,
+    `• 上传存储：${cfg.uploadStorage || cfg.pipelineStorage || "zn_r2_upload"}`,
     "",
     "提示：永久修改配置请编辑 server/config.json（无需重启即可生效）。",
   ];
@@ -918,16 +873,16 @@ async function handleWatchCreate(cfg, chatId, name) {
 async function handlePendingInput(cfg, chatId, userId, text, pending) {
   try {
     if (pending.mode === "manual_bind") {
-      const item = getPipelineItemById(pending.itemId);
+      const item = getUploadQueueItemById(pending.itemId);
       if (!item) {
         clearPendingInput(userId);
-        await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "该流水线项已不存在。" });
+        await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: "该队列项已不存在。" });
         return;
       }
       const direct = text.match(/^(vl|ve|vp)[-_ ]?(\d+)$/i);
       if (direct) {
         clearPendingInput(userId);
-        setManualTarget(item.id, { itemType: direct[1].toLowerCase(), itemId: Number(direct[2]), label: "TG手动绑定" });
+        setManualUploadTarget(item.id, { itemType: direct[1].toLowerCase(), itemId: Number(direct[2]), label: "TG手动绑定" });
         await telegramApi(cfg, "sendMessage", {
           chat_id: chatId,
           text: `✅ 已将「${item.name}」绑定至 ${direct[1].toLowerCase()}-${direct[2]}，已加入自动上传队列。`,
@@ -963,7 +918,7 @@ async function handlePendingInput(cfg, chatId, userId, text, pending) {
 
     if (pending.mode === "manual_rename") {
       clearPendingInput(userId);
-      const updated = renamePipelineItem(pending.itemId, text);
+      const updated = renameUploadQueueItem(pending.itemId, text);
       await telegramApi(cfg, "sendMessage", {
         chat_id: chatId,
         text: `✅ 已重命名为「${updated.name}」，正在重新自动识别并上传。`,
@@ -1078,17 +1033,17 @@ async function handleTelegramCallback(cfg, callbackQuery) {
     }
     if (data === "st:retry") {
       const dlRes = await resumeDownloadQueue({ retryFailed: true }).catch(() => ({ retried: 0 }));
-      const pipeRetried = retryAllFailedPipelineItems();
+      const upRetried = retryAllFailedUploadItems();
       const view = buildStatusView();
       await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
-      return answer(`已重试下载 ${dlRes.retried || 0} 项 · 上传 ${pipeRetried} 项`);
+      return answer(`已重试下载 ${dlRes.retried || 0} 项 · 上传 ${upRetried} 项`);
     }
     if (data === "st:clear") {
       const dlRemoved = clearInactiveDownloads();
-      const pipeRemoved = clearDonePipelineItems();
+      const upRemoved = clearDoneUploadItems();
       const view = buildStatusView();
       await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
-      return answer(`已清空下载 ${dlRemoved} · 流水线 ${pipeRemoved}`);
+      return answer(`已清空下载 ${dlRemoved} · 上传 ${upRemoved}`);
     }
     if (data === "mn:list") {
       const view = buildManualListView();
@@ -1096,7 +1051,7 @@ async function handleTelegramCallback(cfg, callbackQuery) {
       return answer();
     }
     if (data === "mn:retryall") {
-      const count = retryAllFailedPipelineItems();
+      const count = retryAllFailedUploadItems();
       const view = buildManualListView();
       await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
       return answer(count ? `已重新排队 ${count} 项` : "没有可重试的失败项");
@@ -1112,9 +1067,9 @@ async function handleTelegramCallback(cfg, callbackQuery) {
     if (!cb) return answer("操作已过期，请重新发送命令", true);
 
     switch (cb.a) {
-      // ---- 流水线人工处理 ----
+      // ---- 上传队列人工处理 ----
       case "mn_open": {
-        const item = getPipelineItemById(cb.id);
+        const item = getUploadQueueItemById(cb.id);
         if (!item) {
           const view = buildManualListView();
           await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
@@ -1125,7 +1080,7 @@ async function handleTelegramCallback(cfg, callbackQuery) {
         return answer();
       }
       case "mn_bind": {
-        const item = getPipelineItemById(cb.id);
+        const item = getUploadQueueItemById(cb.id);
         if (!item) return answer("该项已不存在", true);
         setPendingInput(userId, { mode: "manual_bind", itemId: item.id, chatId });
         await telegramApi(cfg, "sendMessage", {
@@ -1135,7 +1090,7 @@ async function handleTelegramCallback(cfg, callbackQuery) {
         return answer("请输入编号或片名");
       }
       case "mn_rename": {
-        const item = getPipelineItemById(cb.id);
+        const item = getUploadQueueItemById(cb.id);
         if (!item) return answer("该项已不存在", true);
         setPendingInput(userId, { mode: "manual_rename", itemId: item.id, chatId });
         await telegramApi(cfg, "sendMessage", {
@@ -1145,13 +1100,13 @@ async function handleTelegramCallback(cfg, callbackQuery) {
         return answer("请输入新文件名");
       }
       case "mn_retry": {
-        retryPipelineItem(cb.id);
+        retryUploadQueueItem(cb.id);
         const view = buildManualListView();
         await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
         return answer("已重新加入队列");
       }
       case "mn_del_ask": {
-        const item = getPipelineItemById(cb.id);
+        const item = getUploadQueueItemById(cb.id);
         if (!item) return answer("该项已不存在");
         await safeEditMessage(cfg, chatId, messageId, `⚠️ 确认移出「${item.name}」？`, {
           inline_keyboard: [
@@ -1165,15 +1120,15 @@ async function handleTelegramCallback(cfg, callbackQuery) {
         return answer();
       }
       case "mn_del": {
-        const { fileDeleted } = deletePipelineItem(cb.id, { deleteFile: Boolean(cb.del) });
+        const { fileDeleted } = deleteUploadQueueItem(cb.id, { deleteFile: Boolean(cb.del) });
         const view = buildManualListView();
         await safeEditMessage(cfg, chatId, messageId, view.text, view.reply_markup);
-        return answer(fileDeleted ? "已移出并删除本地文件" : "已从流水线移出");
+        return answer(fileDeleted ? "已移出并删除本地文件" : "已从队列移出");
       }
       case "mn_pick_v": {
         clearPendingInput(userId);
         if (cb.vtype === "movie") {
-          setManualTarget(cb.id, { itemType: "vl", itemId: cb.itemId, label: cb.vtitle || "电影" });
+          setManualUploadTarget(cb.id, { itemType: "vl", itemId: cb.itemId, label: cb.vtitle || "电影" });
           await safeEditMessage(cfg, chatId, messageId, `✅ 已绑定电影「${cb.vtitle}」(vl-${cb.itemId})，已进入自动上传队列。`);
           return answer("已绑定电影");
         }
@@ -1198,7 +1153,7 @@ async function handleTelegramCallback(cfg, callbackQuery) {
         return showManualEpisodeChoices(cfg, chatId, messageId, cb, episodes, cb.s, cb.p || 1, answer);
       }
       case "mn_pick_e": {
-        setManualTarget(cb.id, { itemType: "ve", itemId: cb.eid, label: cb.label });
+        setManualUploadTarget(cb.id, { itemType: "ve", itemId: cb.eid, label: cb.label });
         await safeEditMessage(cfg, chatId, messageId, `✅ 已绑定至 ${cb.label} (ve-${cb.eid})，正在自动上传。`);
         return answer("绑定成功");
       }

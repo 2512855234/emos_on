@@ -5,6 +5,8 @@ import { isAlistShareUrl, isQbittorrentLink } from "../server/alist.mjs";
 import { createLoginSession, renderCallbackPage, startCallbackServer, stopCallbackServer } from "../server/callback.mjs";
 import { findDownloadedVideoPaths } from "../server/downloader.mjs";
 import { enrichMediaMetadata } from "../server/enrich.mjs";
+import { getUploadQueuePublic } from "../server/upload-queue.mjs";
+import { notifyUploadQueueEvent } from "../server/telegram.mjs";
 
 let failed = 0;
 function check(title, actual, expected) {
@@ -89,6 +91,10 @@ try {
 } finally {
   await stopCallbackServer();
 }
+
+// 6. 自动上传队列与 Telegram 模块导出检查
+check("getUploadQueuePublic 返回标准状态结构", typeof getUploadQueuePublic()?.counts?.uploading, "number");
+check("notifyUploadQueueEvent 可调用", typeof notifyUploadQueueEvent, "function");
 
 console.log(failed ? `\n${failed} 个用例失败` : "\n全部通过");
 if (failed) process.exitCode = 1;

@@ -55,8 +55,7 @@ scp -r ./EMOS_on root@<vps>:/opt/EMOS_on
   "aria2RenameSubtitle": true,
   "tmdbApiKey": "",
   "aria2DeleteAfterUpload": true,
-  "pipelineEnabled": true,
-  "pipelineStorage": "zn_r2_upload"
+  "uploadStorage": "zn_r2_upload"
 }
 ```
 
@@ -68,7 +67,7 @@ scp -r ./EMOS_on root@<vps>:/opt/EMOS_on
 
 ```ini
 [Unit]
-Description=EMOS on - Server Pipeline & Telegram Bot
+Description=EMOS on - Auto Download/Upload Queue & Telegram Bot
 After=network.target
 
 [Service]
@@ -98,10 +97,10 @@ systemctl status emos-on
 服务启动后，在 Telegram 中与 Bot 对话：
 - `/id`：获取你的 user id（首次配置白名单用）
 - `/login`：生成 EMOS 快捷登录链接（通过 `publicBaseUrl/callback/:uuid` 自动保存 Token）
-- `/token <token或回调链接>`：直接更新 Token（会自动尝试删除消息）并恢复暂停的流水线
+- `/token <token或回调链接>`：直接更新 Token（会自动尝试删除消息）并恢复暂停的自动队列
 - `/check`：自检 EMOS、aria2、qBittorrent 与 TMDb 状态
-- `/dl <链接>`：投递直链 / AList 目录 / 磁力 / PT 种子（也可直接粘贴链接）
-- `/status`：查看下载队列与上传流水线状态（附暂停/恢复/重试/清空按钮）
+- `/dl <链接>`：投递直链 / AList 目录 / 磁力 / PT 种子（也可直接粘贴链接），自动排队下载、重命名补全并识别上传
+- `/status`：查看下载与自动上传队列状态（附暂停/恢复/重试/清空按钮）
 - `/manual`：处理自动识别失败或上传失败的文件（绑定 `ve-/vl-` 或搜索选季选集、重命名、重试、删文件）
 - `/watch` / `/watchnew` / `/add`：片单浏览、订阅、新建、编辑、删除与增删视频
 

@@ -729,11 +729,14 @@ export async function enqueueDownloadLinks(rawInput) {
     added++;
   }
 
+  if (added > 0 && aria2QueuePaused) {
+    aria2QueuePaused = false;
+  }
   refreshAria2TaskSummary(
     added ? `已添加 ${added} 项到队列${skipped ? `，跳过 ${skipped} 项重复` : ""}` : `全部 ${skipped} 项已存在`,
     { forcePersist: true }
   );
-  if (!aria2QueuePaused && added > 0) runDownloadQueue(aria2Task.id);
+  if (added > 0) runDownloadQueue(aria2Task.id);
   return { links, added, skipped, paused: aria2QueuePaused };
 }
 
@@ -912,7 +915,7 @@ async function runDownloadQueue(taskId) {
             name: finalPaths.length > 1 ? `${activeItem.name} (${finalPaths.length} 个视频)` : basename(primaryPath),
             path: basename(primaryPath),
           });
-          if (freshCfg.pipelineEnabled !== false && onDownloadedFilesHook) {
+          if (onDownloadedFilesHook) {
             const entries = finalPaths.map((p) => ({
               relativePath: relative(outputDir, p).replace(/\\/g, "/"),
               name: basename(p),

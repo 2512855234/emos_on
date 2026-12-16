@@ -42,8 +42,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   aria2RenameSubtitle: true,
   tmdbApiKey: "",
   aria2DeleteAfterUpload: true,
-  pipelineEnabled: true,
-  pipelineStorage: FIXED_UPLOAD_STORAGE,
+  uploadStorage: FIXED_UPLOAD_STORAGE,
 });
 
 let configCache = { mtimeMs: -1, size: -1, data: null };

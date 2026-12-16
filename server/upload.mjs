@@ -317,7 +317,7 @@ export async function uploadManagedFile(
   const fileType = VIDEO_MIME_TYPES[extension] || "application/octet-stream";
 
   const token = await getUploadToken(cfg, {
-    storage: storage || cfg.pipelineStorage || FIXED_UPLOAD_STORAGE,
+    storage: storage || cfg.uploadStorage || cfg.pipelineStorage || FIXED_UPLOAD_STORAGE,
     fileName,
     fileSize: stat.size,
     fileType,

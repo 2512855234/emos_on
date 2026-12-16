@@ -7,7 +7,7 @@
 - 默认用中文沟通。
 - 用户通常希望直接实现，不只给方案。
 - 不要调用浏览器自动化验证；优先使用本地代码检查，例如 `npm run check`（`node scripts/check-all.mjs`）。
-- 仅保留**服务端上传流水线（含重命名/TMDb 补全）**与**片单管理**相关功能；全面弃用 WebUI，交互统一使用 Telegram 客户端，仅保留极简 `/callback/:uuid` 网页用于 EMOS 快捷登录回调。
+- 仅保留**服务端自动下载/上传队列（含重命名/TMDb 补全）**与**片单管理**相关功能；取消“流水线”概念与开关，新增下载自动入队顺序下载并自动重命名识别上传；全面弃用 WebUI，交互统一使用 Telegram 客户端，仅保留极简 `/callback/:uuid` 网页用于 EMOS 快捷登录回调。
 
 ## 项目概况
 
@@ -23,12 +23,12 @@
   - `server/enrich.mjs`：TMDb 联网补全（6h 缓存，按 `aria2RenameLanguage` 分语言缓存，失败静默降级）。
   - `server/identify.mjs`：上传目标识别（复用中文季数解析，支持 4 位集数，带 TTL 剧集缓存）。
   - `server/upload.mjs`：服务端托管上传（Multipart 5 次退避重试、TUS 3 次重试、OneDrive/R2 直传、超时与 `AbortController` 取消、保存并清理本地文件）。
-  - `server/pipeline.mjs`：服务端自动流水线状态机（`pending_identify → identified → uploading → done`，认证失败时自动退回 `identified` 避免恢复卡死，支持人工绑定/重命名/重试/删除）。
+  - `server/upload-queue.mjs`：服务端自动上传队列状态机（`pending_identify → identified → uploading → done`，自动兼容迁移旧 `data/pipeline.json`，认证失败时自动退回 `identified` 避免恢复卡死，支持人工绑定/重命名/重试/删除）。
   - `server/callback.mjs`：极简 `node:http` 回调服务（仅 `/callback/:uuid`、`/callback`、`/callback/token`、`/callback/done`、`/healthz`；尊重 `HOST` 环境变量、同源校验、会话一次性消费、防 `<script>` XSS）。
   - `server/telegram.mjs`：Telegram Bot 长轮询（带客户端超时与优雅中止）及完整交互：
-    - 上传链路：`/dl`（也支持直接发链接）、`/status`、`/manual`（绑定 `ve-/vl-` 或交互搜索选季选集、重命名、重试、删文件）、`/pipeline`、`/pause`、`/resume`、`/clear`。
+    - 自动队列：`/dl`（也支持直接发链接，提交即自动入队并开始下载/重命名/上传）、`/status`、`/manual`（绑定 `ve-/vl-` 或交互搜索选季选集、重命名、重试、删文件）、`/pause`、`/resume`、`/clear`。
     - 片单管理：`/watch`（全部/我的/已订阅筛选与翻页、片单详情、查看/移出/搜索添加视频、订阅/取消订阅、编辑名称/简介/标签/公开性、删除片单）、`/watchnew`、`/add`。
-    - 认证与运维：`/login`（生成 `/callback/:uuid` 链接）、`/token`（自动删原消息并自检恢复流水线）、`/check`、`/config`、`/id`、`/help`。
+    - 认证与运维：`/login`（生成 `/callback/:uuid` 链接）、`/token`（自动删原消息并自检恢复队列）、`/check`、`/config`、`/id`、`/help`。
   - `scripts/check-all.mjs`：一键语法检查 + `check-rename.mjs` + `check-identify.mjs` + `check-server.mjs`。
 
 ## 实现与部署注意事项
