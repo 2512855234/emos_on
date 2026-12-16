@@ -1,13 +1,13 @@
 {
-  "name": "emos-web",
-  "version": "0.1.0",
+  "name": "emos-on",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server/index.mjs",
-    "icons": "node scripts/build-icons.mjs"
-  },
-  "dependencies": {
-    "express": "^4.19.2"
+    "check": "node scripts/check-all.mjs"
   }
 }

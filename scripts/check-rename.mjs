@@ -1,4 +1,11 @@
-import { suggestMediaRename, formatMediaName, strTitleCase, subtitleCompanionMoves, DEFAULT_REPLACEMENTS, RENAME_FULL_TEMPLATE } from "../server/rename.mjs";
+import {
+  DEFAULT_REPLACEMENTS,
+  RENAME_FULL_TEMPLATE,
+  formatMediaName,
+  strTitleCase,
+  subtitleCompanionMoves,
+  suggestMediaRename,
+} from "../server/rename.mjs";
 
 const ROOT = "/downloads";
 let failed = 0;
@@ -74,7 +81,6 @@ check("模板：年份补零", formatMediaName("{name} ({year:04}){extension}", 
 }), "Inception (2010).mkv");
 
 // ---------- strTitleCase ----------
-// mnamer 规则：小写例外词只有「前后都被分隔符包围」时才小写；「the Return」中 the 后面是词首字母，保持大写
 check("strTitleCase：常规标题", strTitleCase("the lord of the rings the return of the king"), "The Lord of the Rings the Return of the King");
 check("strTitleCase：连续 the", strTitleCase("a tale of a tub and a bag"), "A Tale of a Tub and a Bag");
 
@@ -91,12 +97,27 @@ check("字幕伴随：中文语音", moves[0].next, "真相捕捉-s02e03.zh.srt"
 check("字幕伴随：英文语音", moves[1].next, "真相捕捉-s02e03.en.srt");
 check("字幕伴随：无语言后缀", moves[2].next, "真相捕捉-s02e03.ass");
 
-// ---------- 自定义模板经 suggestMediaRename ----------
+// ---------- 自定义模板 & TMDb overrides（含已有 SxxExx 场景修复回归） ----------
 const custom = suggestMediaRename("/downloads/03.mkv", ROOT, "/quark_DL/真相捕捉/第二季 1080P/03.mkv", "compact", {
   format: "{series} - S{season:02}E{episode:02} - {title}{extension}",
   overrides: { series: "真相捕捉", title: "迷雾" },
 });
 check("suggestMediaRename 自定义模板 + 补全覆盖", custom.suggestedName, "真相捕捉 - S02E03 - 迷雾.mkv");
+
+const enrichedStandard = suggestMediaRename("/downloads/Game.of.Thrones.S01E02.1080p.mkv", ROOT, "", "compact", {
+  format: "{series} - S{season:02}E{episode:02} - {title}{extension}",
+  titleCase: true,
+  overrides: { series: "game of thrones", title: "the kingsroad" },
+});
+check("已有 SxxExx 仍应用 TMDb 补全与自定义模板", enrichedStandard.suggestedName, "Game of Thrones - S01E02 - The Kingsroad.mkv");
+check("已有 SxxExx 应用补全后标记 changed", enrichedStandard.changed, true);
+
+const enrichedIdempotent = suggestMediaRename("/downloads/Game of Thrones - S01E02 - The Kingsroad.mkv", ROOT, "", "compact", {
+  format: "{series} - S{season:02}E{episode:02} - {title}{extension}",
+  titleCase: true,
+  overrides: { series: "game of thrones", title: "the kingsroad" },
+});
+check("自定义模板 + 补全二次运行保持幂等", enrichedIdempotent.changed, false);
 
 console.log(failed ? `\n${failed} 个用例失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

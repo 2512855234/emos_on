@@ -347,9 +347,15 @@ export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "
   if (needsContextTitle) {
     title = contextNames.map(cleanMediaTitle).find((value) => value && !/^\d+$/.test(value) && !/^(?:S\d{1,2}|Season\s*\d+|\u7b2c.+\u5b63|\u7b2c\s*0*\d{1,4}\s*[\u96c6\u8bdd\u8a71])$/i.test(value)) || "";
   }
-  // 已含标准季集标记、且自带的是真剧名（非纯技术参数）→ 保持幂等不再改名。
-  if (currentHasStandard && !hasNoise && !needsContextTitle) return { suggestedName: oldName, changed: false };
-  if (!title) return { suggestedName: oldName, changed: false };
+  // 仅在默认无自定义模板/Title Case/联网覆盖时，已含标准季集标记且自带真剧名才提前保持幂等。
+  // 当启用自定义 format、titleCase 或 TMDb overrides 时，需按目标格式重算并由 suggestedName !== oldName 保证幂等。
+  const overrides = options.overrides || {};
+  const hasOverrides = ["series", "name", "title", "year"].some((k) => Boolean(overrides[k]));
+  const hasCustomTransform = Boolean(options.format) || options.titleCase === true || hasOverrides;
+  if (currentHasStandard && !hasNoise && !needsContextTitle && !hasCustomTransform) {
+    return { suggestedName: oldName, changed: false };
+  }
+  if (!title && !hasOverrides) return { suggestedName: oldName, changed: false };
   const resolution = extractMediaResolution(combined);
   const qualityTags = extractMediaKeywords(combined);
   const releaseGroup = extractReleaseGroup(stem) || extractReleaseGroup(contextNames.join(" "));
@@ -378,7 +384,6 @@ export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "
     title: "",
   };
   // 联网补全结果覆盖剧名/片名/集标题/年份
-  const overrides = options.overrides || {};
   for (const key of ["series", "name", "title", "year"]) {
     if (overrides[key]) fields[key] = overrides[key];
   }

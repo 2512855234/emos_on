@@ -27,12 +27,16 @@ function tmdbCacheSet(key, data) {
   tmdbCache.set(key, { at: Date.now(), data });
 }
 
+function getTmdbLanguage(cfg) {
+  return String(cfg?.aria2RenameLanguage || cfg?.renameLanguage || "zh-CN").trim() || "zh-CN";
+}
+
 async function tmdbJson(cfg, path, params = {}) {
   const apiKey = String(cfg.tmdbApiKey || "").trim();
   if (!apiKey) throw new Error("未配置 TMDb API Key");
   const url = new URL(TMDB_API + path);
   url.searchParams.set("api_key", apiKey);
-  url.searchParams.set("language", String(cfg.renameLanguage || "zh-CN"));
+  url.searchParams.set("language", getTmdbLanguage(cfg));
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
@@ -71,7 +75,8 @@ function pickBestMatch(results, query, type) {
 
 // 搜索电视剧并按季集补集标题
 async function searchEpisode(cfg, query, season, episode) {
-  const cacheKey = "tv:" + normalizeSearchQuery(query).toLowerCase();
+  const lang = getTmdbLanguage(cfg);
+  const cacheKey = `tv:${lang}:${normalizeSearchQuery(query).toLowerCase()}`;
   let data = tmdbCacheGet(cacheKey);
   if (!data) {
     data = await tmdbJson(cfg, "/search/tv", { query: normalizeSearchQuery(query) });
@@ -86,7 +91,7 @@ async function searchEpisode(cfg, query, season, episode) {
   };
   if (season && episode) {
     try {
-      const cacheKeyEp = `tv-ep:${show.id}:${season}:${episode}:${cfg.renameLanguage || "zh-CN"}`;
+      const cacheKeyEp = `tv-ep:${show.id}:${season}:${episode}:${lang}`;
       let epData = tmdbCacheGet(cacheKeyEp);
       if (!epData) {
         epData = await tmdbJson(cfg, `/tv/${show.id}/season/${season}/episode/${episode}`);
@@ -102,7 +107,8 @@ async function searchEpisode(cfg, query, season, episode) {
 
 // 搜索电影
 async function searchMovie(cfg, query) {
-  const cacheKey = "movie:" + normalizeSearchQuery(query).toLowerCase();
+  const lang = getTmdbLanguage(cfg);
+  const cacheKey = `movie:${lang}:${normalizeSearchQuery(query).toLowerCase()}`;
   let data = tmdbCacheGet(cacheKey);
   if (!data) {
     data = await tmdbJson(cfg, "/search/movie", { query: normalizeSearchQuery(query) });

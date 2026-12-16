@@ -5,6 +5,8 @@ const cases = [
   { file: "真相捕捉-s02e12.mkv", expect: { season: 2, episode: 12, searchTitle: "真相捕捉" } },
   { file: "The.Capture.S02E03.1080p.WEB-DL.mkv", expect: { season: 2, episode: 3 } },
   { file: "ve-12345.mkv", expectDirect: { itemType: "ve", itemId: 12345 } },
+  { file: "真相捕捉/第二季/第03集.mkv", expect: { season: 2, episode: 3, searchTitle: "真相捕捉" } },
+  { file: "海贼王-s01e1100.mkv", expect: { season: 1, episode: 1100, searchTitle: "海贼王" } },
 ];
 
 let failed = 0;
