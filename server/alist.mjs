@@ -52,6 +52,7 @@ export function isAlistShareUrl(rawUrl) {
   try {
     const url = new URL(rawUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (/(?:^|\.)pan\.quark\.cn$/i.test(url.hostname)) return false;
     const path = url.pathname.replace(/\/+$/, "");
     if (
       /\.(mp4|mkv|mov|avi|webm|m4v|ts|m2ts|wmv|flv|zip|rar|7z|iso|bin|txt|pdf|srt|ass|mp3|flac|jpg|jpeg|png|gif|torrent)$/i.test(
@@ -207,8 +208,8 @@ async function alistPublicList(base, shareId, path, password = "", token = "") {
   return collected;
 }
 
-async function openListListPage(base, path, page, authOpts = {}, allowRefresh = true) {
-  const payload = { path: path || "/", password: "", page, per_page: ALIST_PER_PAGE, refresh: false };
+async function openListListPage(base, path, page, authOpts = {}, { allowRefresh = true, refresh = false } = {}) {
+  const payload = { path: path || "/", password: "", page, per_page: ALIST_PER_PAGE, refresh: Boolean(refresh) };
   const { authToken, canRefresh } = await resolveAlistAuth(base, authOpts);
   const endpoints = ["/api/fs/list", "/api/public/path"];
   const errors = [];
@@ -253,15 +254,15 @@ async function openListListPage(base, path, page, authOpts = {}, allowRefresh = 
 
   if (tokenExpired && canRefresh && allowRefresh) {
     await resolveAlistAuth(base, authOpts, { forceRefresh: true });
-    return openListListPage(base, path, page, authOpts, false);
+    return openListListPage(base, path, page, authOpts, { allowRefresh: false, refresh });
   }
   throw new Error(`列表 API 全部失败：${errors.join(" | ")}`);
 }
 
-async function openListList(base, path, authOpts = {}) {
+export async function openListList(base, path, authOpts = {}, { refresh = false } = {}) {
   const collected = [];
   for (let page = 1; page <= 50; page++) {
-    const { content, total } = await openListListPage(base, path, page, authOpts);
+    const { content, total } = await openListListPage(base, path, page, authOpts, { refresh: page === 1 && refresh });
     collected.push(...content);
     if (content.length < ALIST_PER_PAGE || (total > 0 && collected.length >= total) || collected.length >= ALIST_LIST_LIMIT) {
       break;
@@ -327,11 +328,13 @@ export async function resolveFreshAlistDownload(base, alistPath, cfg = {}, fallb
     const info = await openListGet(base, alistPath, authOpts);
     const raw = getListItemUrl(info);
     const headers = normalizeAlistHeaders(info?.header);
-    if (raw) return { url: raw, headers };
+    const provider = String(info?.provider || "");
+    const isQuark = /quark/i.test(provider);
+    if (raw) return { url: raw, headers, provider, isQuark };
     const signedUrl = buildPublicFileUrl(base, alistPath, info?.sign || "");
-    return { url: signedUrl, headers };
+    return { url: signedUrl, headers, provider, isQuark };
   } catch {
-    return { url: fallbackUrl || buildPublicFileUrl(base, alistPath), headers: [] };
+    return { url: fallbackUrl || buildPublicFileUrl(base, alistPath), headers: [], provider: "", isQuark: false };
   }
 }
 
@@ -359,14 +362,14 @@ export async function removeOpenListFile(base, alistPath, cfg = {}, allowRefresh
   return true;
 }
 
-async function expandOpenListPath(base, path, authOpts = {}, depth = 0, acc = []) {
+export async function expandOpenListPath(base, path, authOpts = {}, depth = 0, acc = [], { refresh = false } = {}) {
   if (depth > 6) return acc;
-  const content = await openListList(base, path, authOpts);
+  const content = await openListList(base, path, authOpts, { refresh });
   for (const item of content) {
     if (acc.length >= ALIST_LIST_LIMIT) break;
     const childPath = path === "/" ? "/" + item.name : path + "/" + item.name;
     if (isListDirectory(item)) {
-      await expandOpenListPath(base, childPath, authOpts, depth + 1, acc);
+      await expandOpenListPath(base, childPath, authOpts, depth + 1, acc, { refresh });
     } else if (item?.name) {
       acc.push({
         name: item.name,
@@ -382,9 +385,9 @@ async function expandOpenListPath(base, path, authOpts = {}, depth = 0, acc = []
 
 // 展开 OpenList/AList 目录：入队阶段仅记稳定的 alistBase + alistPath 与 /d/ 兜底链接，
 // 轮到该项下载时再实时调用 fs/get 拿新鲜 raw_url + header，防止整季排队期间夸克直链过期。
-async function resolveOpenListDir(rawUrl, authOpts = {}) {
+async function resolveOpenListDir(rawUrl, authOpts = {}, { refresh = false } = {}) {
   const { base, path } = parseOpenListDirUrl(rawUrl);
-  const items = await expandOpenListPath(base, path, authOpts, 0, []);
+  const items = await expandOpenListPath(base, path, authOpts, 0, [], { refresh });
   return items.map((item) => ({
     url: buildPublicFileUrl(base, item.path, item.sign),
     name: item.name,
@@ -414,29 +417,69 @@ async function expandAlistShare(parts, password, token, depth = 0, acc = []) {
   return acc;
 }
 
-export async function resolveAlistLinks(rawUrl, authOrToken = "") {
+export async function resolveAlistLinks(rawUrl, authOrToken = "", { refresh = false } = {}) {
   const authOpts = typeof authOrToken === "string" ? { token: authOrToken } : authOrToken || {};
   const parts = alistShareParts(rawUrl);
   if (parts) return expandAlistShare(parts, "", authOpts.token || "", 0, []);
-  return resolveOpenListDir(rawUrl, authOpts);
+  return resolveOpenListDir(rawUrl, authOpts, { refresh });
 }
 
-// 扫描固定 AList 收件箱目录，仅返回视频文件（跳过宣传图/nfo/txt 等杂项）
-export async function listAlistInboxVideos(inboxUrl, cfg = {}) {
+// 扫描固定 AList 收件箱目录，仅返回视频文件（跳过宣传图/nfo/txt 等杂项，默认强制刷新目录缓存）
+export async function listAlistInboxVideos(inboxUrl, cfg = {}, { refresh = true } = {}) {
   const url = String(inboxUrl || "").trim();
   if (!url) throw new Error("未配置 alistInboxUrl");
   const authOpts = getAlistAuthOptions(cfg);
-  const items = await resolveAlistLinks(url, authOpts);
+  const items = await resolveAlistLinks(url, authOpts, { refresh });
   return items.filter((item) => DOWNLOAD_VIDEO_EXTS.has(extname(item.name || "").toLowerCase()));
 }
 
-export async function normalizeDirectLinks(value, { alistToken = "", alistAuth = null, expandAlist = true } = {}) {
+export async function checkAlistInboxHealth(inboxUrl, cfg = {}) {
+  const url = String(inboxUrl || "").trim();
+  if (!url) return { configured: false, ok: false, error: "未配置 alistInboxUrl" };
+  try {
+    const { base, path } = parseOpenListDirUrl(url);
+    const items = await openListList(base, path, getAlistAuthOptions(cfg), { refresh: false });
+    return { configured: true, ok: true, count: items.length, url };
+  } catch (e) {
+    return { configured: true, ok: false, error: e.message, url };
+  }
+}
+
+export async function normalizeDirectLinks(
+  value,
+  { alistToken = "", alistAuth = null, expandAlist = true, resolveQuarkShare = null } = {}
+) {
   let input = value;
   if (typeof input === "string") input = input.split(/\r?\n/);
   if (!Array.isArray(input)) input = [];
   const authOpts = alistAuth || { token: alistToken };
   const links = [];
   const usedNames = new Map();
+
+  const pushExpandedItems = (expandedItems, prefix = "alist") => {
+    for (const al of expandedItems) {
+      if (links.length >= DIRECT_LINK_LIMIT) break;
+      const name = safeDownloadName(al.name, `${prefix}-${links.length + 1}.bin`);
+      const count = usedNames.get(name.toLowerCase()) || 0;
+      usedNames.set(name.toLowerCase(), count + 1);
+      const extension = extname(name);
+      const stem = extension ? name.slice(0, -extension.length) : name;
+      const finalName = count ? `${stem} (${count + 1})${extension}` : name;
+      const itemDownloader = isQbittorrentLink(String(al.url)) ? "qbittorrent" : "aria2";
+      links.push({
+        id: randomUUID(),
+        url: String(al.url),
+        name: finalName,
+        path: finalName,
+        size: al.size || 0,
+        sourcePath: al.sourcePath || "",
+        alistBase: al.alistBase || "",
+        alistPath: al.alistPath || "",
+        fromInbox: Boolean(al.fromInbox),
+        downloader: itemDownloader,
+      });
+    }
+  };
 
   for (const rawItem of input) {
     const item = typeof rawItem === "string" ? { url: rawItem } : rawItem || {};
@@ -451,6 +494,17 @@ export async function normalizeDirectLinks(value, { alistToken = "", alistAuth =
     }
 
     const downloader = isQbittorrentLink(rawUrl, url) ? "qbittorrent" : "aria2";
+    const isQuarkShare = /(?:^|\.)pan\.quark\.cn$/i.test(url.hostname) && /^\/s\/[a-zA-Z0-9]+/i.test(url.pathname);
+    if (isQuarkShare) {
+      if (typeof resolveQuarkShare !== "function") {
+        throw new Error("当前未启用夸克分享自动转存解析");
+      }
+      const quarkItems = await resolveQuarkShare(rawUrl);
+      if (!quarkItems.length) throw new Error(`夸克分享中未找到视频文件：${rawUrl.slice(0, 120)}`);
+      pushExpandedItems(quarkItems, "quark");
+      continue;
+    }
+
     if (expandAlist && downloader === "aria2" && isAlistShareUrl(rawUrl)) {
       let alistItems;
       try {
@@ -459,27 +513,7 @@ export async function normalizeDirectLinks(value, { alistToken = "", alistAuth =
         throw new Error(`解析 alist 目录失败：${e.message}`);
       }
       if (!alistItems.length) throw new Error(`alist 目录无文件：${rawUrl.slice(0, 120)}`);
-      for (const al of alistItems) {
-        if (links.length >= DIRECT_LINK_LIMIT) break;
-        const name = safeDownloadName(al.name, `alist-${links.length + 1}.bin`);
-        const count = usedNames.get(name.toLowerCase()) || 0;
-        usedNames.set(name.toLowerCase(), count + 1);
-        const extension = extname(name);
-        const stem = extension ? name.slice(0, -extension.length) : name;
-        const finalName = count ? `${stem} (${count + 1})${extension}` : name;
-        const itemDownloader = isQbittorrentLink(String(al.url)) ? "qbittorrent" : "aria2";
-        links.push({
-          id: randomUUID(),
-          url: String(al.url),
-          name: finalName,
-          path: finalName,
-          size: al.size || 0,
-          sourcePath: al.sourcePath || "",
-          alistBase: al.alistBase || "",
-          alistPath: al.alistPath || "",
-          downloader: itemDownloader,
-        });
-      }
+      pushExpandedItems(alistItems, "alist");
       continue;
     }
 
@@ -509,11 +543,12 @@ export async function normalizeDirectLinks(value, { alistToken = "", alistAuth =
       sourcePath,
       alistBase: item.alistBase || "",
       alistPath: item.alistPath || "",
+      fromInbox: Boolean(item.fromInbox),
       downloader,
     });
     if (links.length >= DIRECT_LINK_LIMIT) break;
   }
 
-  if (!links.length) throw new Error("请至少提供一个 HTTP/HTTPS 直链、AList 链接或 PT 磁力/种子链接");
+  if (!links.length) throw new Error("请至少提供一个夸克分享链接、HTTP/HTTPS 直链、AList 链接或 PT 磁力/种子链接");
   return links;
 }

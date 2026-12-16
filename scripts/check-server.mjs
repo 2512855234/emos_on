@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isAlistShareUrl, isQbittorrentLink, normalizeAlistHeaders } from "../server/alist.mjs";
+import { isAlistShareUrl, isQbittorrentLink, normalizeAlistHeaders, normalizeDirectLinks } from "../server/alist.mjs";
 import { createLoginSession, renderCallbackPage, startCallbackServer, stopCallbackServer } from "../server/callback.mjs";
 import { buildAria2DownloadOptions, findDownloadedVideoPaths } from "../server/downloader.mjs";
 import { enrichMediaMetadata } from "../server/enrich.mjs";
+import { isQuarkShareUrl, parseQuarkShareUrl, preprocessDownloadInput } from "../server/quark.mjs";
 import { getUploadQueuePublic } from "../server/upload-queue.mjs";
 import { notifyUploadQueueEvent } from "../server/telegram.mjs";
 
@@ -21,6 +22,25 @@ check("qBittorrent 识别 .torrent", isQbittorrentLink("https://pt.example.com/d
 check("qBittorrent 识别 passkey 链接", isQbittorrentLink("https://pt.example.com/download.php?id=1&passkey=abc"), true);
 check("普通 mp4 直链不走 qBittorrent", isQbittorrentLink("https://cdn.example.com/video/s01e01.mp4"), false);
 check("AList /s/ 分享识别", isAlistShareUrl("https://alist.example.com/s/abc123"), true);
+check("夸克 /s/ 分享不误判为 AList", isAlistShareUrl("https://pan.quark.cn/s/dce28008c90b"), false);
+check("夸克 /s/ 分享识别", isQuarkShareUrl("https://pan.quark.cn/s/dce28008c90b"), true);
+check("夸克分享文案提取链接与提取码", preprocessDownloadInput("我用夸克网盘给你分享了「测试」，链接：https://pan.quark.cn/s/dce28008c90b 提取码：ab12"), "https://pan.quark.cn/s/dce28008c90b?pwd=ab12");
+const parsedQuark = parseQuarkShareUrl("https://pan.quark.cn/s/dce28008c90b?pwd=xy89");
+check("夸克链接解析 pwdId 与提取码", `${parsedQuark?.pwdId}:${parsedQuark?.passcode}`, "dce28008c90b:xy89");
+const quarkExpanded = await normalizeDirectLinks("https://pan.quark.cn/s/dce28008c90b", {
+  resolveQuarkShare: async () => [
+    {
+      url: "http://127.0.0.1:5244/d/%E5%A4%B8%E5%85%8B/test.mkv",
+      name: "test.mkv",
+      size: 12345,
+      sourcePath: "/夸克/test.mkv",
+      alistBase: "http://127.0.0.1:5244",
+      alistPath: "/夸克/test.mkv",
+      fromInbox: true,
+    },
+  ],
+});
+check("夸克分享经 normalizeDirectLinks 展开并标记 fromInbox", quarkExpanded.length === 1 && quarkExpanded[0].fromInbox === true, true);
 check("AList 多级目录识别", isAlistShareUrl("https://alist.example.com/quark_DL/剧集/第一季"), true);
 check("直链 .mp4 不识别为 AList 目录", isAlistShareUrl("https://alist.example.com/d/剧集/01.mp4"), false);
 check("PT .torrent 不识别为 AList 目录", isAlistShareUrl("https://pt.example.com/files/test.torrent"), false);
@@ -98,6 +118,8 @@ check("AList Header 规整化数组与字符串", normHeaders.length, 2);
 const quarkOpts = buildAria2DownloadOptions("/downloads/01.mkv", "https://dl-c-zb-u.drive.quark.cn/file", ["Cookie: __puus=abc"], { aria2QuarkSplit: 6 });
 check("夸克直链自动应用 aria2QuarkSplit", quarkOpts.split, "6");
 check("夸克直链自动补全 Referer 且保留 Cookie", quarkOpts.header.some((h) => h.startsWith("Referer:")) && quarkOpts.header.some((h) => h.startsWith("Cookie:")), true);
+const proxyQuarkOpts = buildAria2DownloadOptions("/downloads/01.mkv", "http://127.0.0.1:5244/p/quark/01.mkv", [], { aria2QuarkSplit: 6 }, { isQuark: true });
+check("OpenList 代理的夸克直链同样应用 aria2QuarkSplit", proxyQuarkOpts.split, "6");
 const normalOpts = buildAria2DownloadOptions("/downloads/01.mkv", "https://cdn.example.com/01.mkv", [], {});
 check("普通直链保持 16 并发", normalOpts.split, "16");
 

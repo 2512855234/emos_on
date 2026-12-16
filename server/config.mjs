@@ -30,6 +30,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   alistInboxUrl: "",
   alistPollIntervalSec: 0,
   alistDeleteAfterDownload: false,
+  quarkCookie: "",
+  quarkSaveFolderId: "",
   aria2DownloadDir: "data/aria2-downloads",
   aria2RpcUrl: "http://127.0.0.1:6800/jsonrpc",
   aria2RpcSecret: "",
@@ -184,6 +186,14 @@ export function getAlistToken(cfg) {
 
 export function getAlistInboxUrl(cfg) {
   return String(process.env.ALIST_INBOX_URL || cfg.alistInboxUrl || "").trim();
+}
+
+export function getQuarkCookie(cfg) {
+  return String(process.env.QUARK_COOKIE || cfg.quarkCookie || "").trim();
+}
+
+export function getQuarkSaveFolderId(cfg) {
+  return String(process.env.QUARK_SAVE_FOLDER_ID || cfg.quarkSaveFolderId || "").trim();
 }
 
 export function resolveAria2DownloadDir(cfg) {

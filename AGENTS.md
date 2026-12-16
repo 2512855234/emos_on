@@ -17,7 +17,8 @@
   - `server/index.mjs`：主入口、模块装配、启动恢复与 `SIGINT`/`SIGTERM` 优雅退出。
   - `server/config.mjs`：配置内存缓存（mtime 失效）、原子落盘、`data/auth-token.json` 读写与路径校验。
   - `server/emos.mjs`：EMOS API 客户端（`api.emos.best`，含超时、Cloudflare 检测、连通自检与片单 CRUD 封装）。
-  - `server/alist.mjs`：AList / OpenList 目录与分享链接分页展开（支持账号密码或 guest 自动登录刷新 TTL）、轮到下载时实时取新 `raw_url` 与 `header` 透传、收件箱视频扫描与可选远程删除、直链/PT 分流判断。
+  - `server/alist.mjs`：AList / OpenList 目录与分享链接分页展开（支持静态 token / 账号密码 / guest 自动登录刷新 TTL、目录强制刷新）、轮到下载时实时取新 `raw_url` 与 `header` 透传、收件箱视频扫描与可选远程删除、直链/PT 分流判断。
+  - `server/quark.mjs`：夸克分享链接（`pan.quark.cn/s/...`，支持附带提取码或整段分享文案）自动转存至网盘收件箱目录（`quarkSaveFolderId`），刷新 OpenList 缓存并展开其中视频文件入队。
   - `server/downloader.mjs`：服务端顺序下载队列，同时支持 aria2（直链/AList，夸克域名自动限并发并补 Referer/透传 Header）与 qBittorrent（PT 磁力/种子，兼容 v5 `stop`/`start` 与整季多视频扫描），含固定 AList 收件箱去重同步（`data/alist-inbox-seen.json`）与定时轮询，进度落盘节流（5s）。
   - `server/rename.mjs`：mnamer 风格重命名纯函数（模板引擎、Title Case、字幕伴随；自定义模板/Title Case/TMDb overrides 不受早退拦截）。
   - `server/enrich.mjs`：TMDb 联网补全（6h 缓存，按 `aria2RenameLanguage` 分语言缓存，失败静默降级）。

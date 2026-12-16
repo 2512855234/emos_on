@@ -23,6 +23,7 @@ import {
   writeJsonAtomic,
 } from "./config.mjs";
 import { enrichMediaMetadata } from "./enrich.mjs";
+import { preprocessDownloadInput, resolveQuarkShareToAlistItems } from "./quark.mjs";
 import {
   cleanMediaTitle,
   isTechOnlyTitle,
@@ -201,15 +202,16 @@ function isQuarkDownloadUrl(rawUrl) {
   }
 }
 
-export function buildAria2DownloadOptions(filePath, downloadUrl = "", extraHeaders = [], cfg = {}) {
+export function buildAria2DownloadOptions(filePath, downloadUrl = "", extraHeaders = [], cfg = {}, { isQuark = false } = {}) {
   const headers = Array.isArray(extraHeaders) ? extraHeaders.filter(Boolean) : [];
   const hasHeader = (name) => headers.some((h) => h.toLowerCase().startsWith(name.toLowerCase() + ":"));
   if (!hasHeader("User-Agent")) headers.push(`User-Agent: ${UA}`);
-  const isQuark = isQuarkDownloadUrl(downloadUrl);
-  if (isQuark && !hasHeader("Referer")) headers.push("Referer: https://pan.quark.cn/");
+  const isDirectQuark = isQuarkDownloadUrl(downloadUrl);
+  const applyQuarkCap = Boolean(isQuark || isDirectQuark);
+  if (isDirectQuark && !hasHeader("Referer")) headers.push("Referer: https://pan.quark.cn/");
 
   const quarkSplit = Math.max(1, Math.min(16, Number(cfg.aria2QuarkSplit) || 8));
-  const split = String(isQuark ? quarkSplit : 16);
+  const split = String(applyQuarkCap ? quarkSplit : 16);
 
   return {
     dir: dirname(filePath),
@@ -227,12 +229,14 @@ export function buildAria2DownloadOptions(filePath, downloadUrl = "", extraHeade
 async function downloadDirectLink(cfg, item, filePath, onProgress, onState) {
   let targetUrl = item.url;
   let extraHeaders = [];
+  let isQuark = false;
   if (item.alistBase && item.alistPath) {
     const resolved = await resolveFreshAlistDownload(item.alistBase, item.alistPath, cfg, item.url);
     targetUrl = resolved.url;
     extraHeaders = resolved.headers;
+    isQuark = Boolean(resolved.isQuark);
   }
-  const gid = await aria2Call(cfg, "addUri", [[targetUrl], buildAria2DownloadOptions(filePath, targetUrl, extraHeaders, cfg)]);
+  const gid = await aria2Call(cfg, "addUri", [[targetUrl], buildAria2DownloadOptions(filePath, targetUrl, extraHeaders, cfg, { isQuark })]);
   if (!gid) throw new Error("aria2 未返回下载 GID");
   onState?.({ downloader: "aria2", gid, status: "waiting", completedLength: 0, totalLength: 0, downloadSpeed: 0 });
   try {
@@ -716,11 +720,16 @@ export function restoreDownloadQueue() {
   }
 }
 
-export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {}) {
+export async function enqueueDownloadLinks(rawInput, { fromInbox = false, autoStart = true } = {}) {
   const cfg = loadConfig();
-  const links = await normalizeDirectLinks(rawInput, { alistAuth: getAlistAuthOptions(cfg), expandAlist: !fromInbox });
-  if (links.some((item) => item.downloader === "aria2")) await ensureAria2(cfg);
-  if (links.some((item) => item.downloader === "qbittorrent")) await ensureQbittorrent(cfg);
+  const normalizedInput = typeof rawInput === "string" ? preprocessDownloadInput(rawInput) : rawInput;
+  const links = await normalizeDirectLinks(normalizedInput, {
+    alistAuth: getAlistAuthOptions(cfg),
+    expandAlist: !fromInbox,
+    resolveQuarkShare: (url) => resolveQuarkShareToAlistItems(url, cfg),
+  });
+  if (autoStart && links.some((item) => item.downloader === "aria2")) await ensureAria2(cfg);
+  if (autoStart && links.some((item) => item.downloader === "qbittorrent")) await ensureQbittorrent(cfg);
 
   if (!aria2Task) {
     aria2Task = {
@@ -744,6 +753,7 @@ export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {})
   const cacheFiles = scanAria2CacheFiles(resolveAria2DownloadDir(cfg));
   let added = 0;
   let skipped = 0;
+  const addedInboxItems = [];
   for (const item of links) {
     if (existingUrls.has(item.url)) {
       skipped++;
@@ -754,7 +764,8 @@ export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {})
       item.downloader === "qbittorrent"
         ? null
         : cacheFiles.find((c) => c.name.toLowerCase() === String(item.name || "").toLowerCase());
-    aria2Task.queue.push({
+    const itemFromInbox = Boolean(fromInbox || item.fromInbox);
+    const entry = {
       id: item.id,
       url: item.url,
       name: item.name,
@@ -762,7 +773,7 @@ export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {})
       sourcePath: item.sourcePath || "",
       alistBase: item.alistBase || "",
       alistPath: item.alistPath || "",
-      fromInbox: Boolean(fromInbox || item.fromInbox),
+      fromInbox: itemFromInbox,
       downloader: item.downloader === "qbittorrent" ? "qbittorrent" : "aria2",
       qbittorrentHash: "",
       order: aria2Task.queue.length + 1,
@@ -772,10 +783,15 @@ export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {})
       error: "",
       localPath: cacheMatch?.localPath || "",
       createdAt: new Date().toISOString(),
-    });
+    };
+    aria2Task.queue.push(entry);
+    if (itemFromInbox) addedInboxItems.push(item);
     added++;
   }
 
+  if (addedInboxItems.length && !fromInbox) {
+    markInboxItemsSeen(addedInboxItems);
+  }
   if (added > 0 && aria2QueuePaused) {
     aria2QueuePaused = false;
   }
@@ -783,7 +799,7 @@ export async function enqueueDownloadLinks(rawInput, { fromInbox = false } = {})
     added ? `已添加 ${added} 项到队列${skipped ? `，跳过 ${skipped} 项重复` : ""}` : `全部 ${skipped} 项已存在`,
     { forcePersist: true }
   );
-  if (added > 0) runDownloadQueue(aria2Task.id);
+  if (autoStart && added > 0) runDownloadQueue(aria2Task.id);
   return { links, added, skipped, paused: aria2QueuePaused };
 }
 
@@ -1036,6 +1052,22 @@ function inboxItemKey(item) {
   return `${String(item.alistPath || item.sourcePath || item.url).toLowerCase()}|${Number(item.size || 0)}`;
 }
 
+function markInboxItemsSeen(items = []) {
+  if (!items.length) return;
+  const seenList = loadInboxSeenSet();
+  const seenSet = new Set(seenList);
+  let changed = false;
+  for (const item of items) {
+    const k = inboxItemKey(item);
+    if (!seenSet.has(k)) {
+      seenSet.add(k);
+      seenList.push(k);
+      changed = true;
+    }
+  }
+  if (changed) saveInboxSeenList(seenList);
+}
+
 export async function syncAlistInbox({ fromPoller = false } = {}) {
   const cfg = loadConfig();
   const inboxUrl = getAlistInboxUrl(cfg);
@@ -1059,14 +1091,7 @@ export async function syncAlistInbox({ fromPoller = false } = {}) {
     }
 
     const res = await enqueueDownloadLinks(fresh, { fromInbox: true });
-    for (const item of fresh) {
-      const k = inboxItemKey(item);
-      if (!seenSet.has(k)) {
-        seenSet.add(k);
-        seenList.push(k);
-      }
-    }
-    saveInboxSeenList(seenList);
+    markInboxItemsSeen(fresh);
 
     if (fromPoller && res.added > 0 && onInboxSyncedHook) {
       Promise.resolve(onInboxSyncedHook({ added: res.added, items: fresh })).catch(() => {});

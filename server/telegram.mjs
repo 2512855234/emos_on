@@ -1,9 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { checkAlistInboxHealth } from "./alist.mjs";
 import { createLoginSession } from "./callback.mjs";
 import {
   getAlistInboxUrl,
   getEffectiveToken,
   getPublicCallbackBaseUrl,
+  getQuarkCookie,
+  getQuarkSaveFolderId,
   isTelegramAllowed,
   loadConfig,
   normalizeTelegramUserIds,
@@ -206,7 +209,7 @@ export async function syncTelegramCommands(cfg) {
   try {
     await telegramApi(cfg, "setMyCommands", {
       commands: [
-        { command: "dl", description: "投递直链 / AList / PT 链接自动排队下载上传" },
+        { command: "dl", description: "投递夸克分享 / 直链 / AList / PT 自动下载上传" },
         { command: "sync", description: "扫描 AList 固定收件箱并自动入队下载上传" },
         { command: "status", description: "查看下载与自动上传队列状态" },
         { command: "manual", description: "处理未识别或上传失败的文件" },
@@ -603,8 +606,8 @@ async function handleTelegramMessage(cfg, message) {
       await handlePendingInput(cfg, chatId, userId, text, pending);
       return;
     }
-    // 直接粘贴链接也支持自动识别为 /dl
-    if (/^(?:https?:\/\/|magnet:\?)/i.test(text)) {
+    // 直接粘贴链接或夸克分享文案也支持自动识别为 /dl
+    if (/^(?:https?:\/\/|magnet:\?)/i.test(text) || /pan\.quark\.cn\/s\/[a-zA-Z0-9]+/i.test(text)) {
       await handleDownloadCommand(cfg, chatId, text);
       return;
     }
@@ -698,7 +701,7 @@ async function sendHelp(cfg, chatId) {
       "EMOS 服务端助手（自动下载上传队列 + 片单管理）",
       "",
       "【自动下载与上传】",
-      "/dl <链接> - 投递直链 / AList 目录 / PT 磁力或种子，自动排队下载并重命名上传（也支持直接粘贴链接）",
+      "/dl <链接> - 投递夸克分享 / 直链 / AList 目录 / PT 磁力或种子，自动排队下载并重命名上传（也支持直接粘贴链接或夸克分享文案）",
       "/sync [reset] - 扫描 AList 固定收件箱自动入队（加 reset 清空已同步去重记录）",
       "/status - 查看下载与自动上传队列状态（附暂停/恢复/重试按钮）",
       "/manual - 处理未识别或上传失败的文件（绑定目标/重命名/重试/删除）",
@@ -723,9 +726,15 @@ async function handleDownloadCommand(cfg, chatId, rawLink) {
   if (!rawLink) {
     await telegramApi(cfg, "sendMessage", {
       chat_id: chatId,
-      text: "用法：/dl 链接（支持直链、AList/OpenList 目录、magnet 或 .torrent，可多行粘贴，提交后自动排队下载并上传）",
+      text: "用法：/dl 链接（支持夸克分享链接/分享文案、直链、AList/OpenList 目录、magnet 或 .torrent，提交后自动排队下载并上传）",
     });
     return;
+  }
+  if (/pan\.quark\.cn\/s\/[a-zA-Z0-9]+/i.test(rawLink)) {
+    await telegramApi(cfg, "sendMessage", {
+      chat_id: chatId,
+      text: "⏳ 检测到夸克分享链接，正在自动转存到网盘并解析视频列表…",
+    }).catch(() => {});
   }
   const { links, added, skipped } = await enqueueDownloadLinks(rawLink);
   if (!added && skipped) {
@@ -817,11 +826,12 @@ async function handleTokenCommand(cfg, chatId, messageId, rawArg) {
 }
 
 async function handleCheckCommand(cfg, chatId) {
-  const [selfTest, sign, aria2, qb] = await Promise.all([
+  const [selfTest, sign, aria2, qb, alist] = await Promise.all([
     runEmosSelfTest(cfg),
     checkSignStatus(cfg).catch((e) => ({ is_sign: false, error: e.message })),
     getAria2Status(cfg),
     getQbittorrentStatus(cfg),
+    checkAlistInboxHealth(getAlistInboxUrl(cfg), cfg),
   ]);
   const lines = [
     "🩺 服务连通性自检",
@@ -830,6 +840,8 @@ async function handleCheckCommand(cfg, chatId) {
     `• 登录态：${sign.is_sign ? `✅ 已登录 (${sign.user_id || "-"})` : `❌ 未登录${sign.error ? ` (${sign.error})` : ""}`}`,
     `• aria2：${aria2.connected ? `✅ ${aria2.version || "已连接"} (活动 ${aria2.active} / 等待 ${aria2.waiting})` : `❌ ${aria2.error || "未连接"}`}`,
     `• qBittorrent：${qb.connected ? `✅ ${qb.version || "已连接"}` : `❌ ${qb.error || "未连接"}`}`,
+    `• OpenList 收件箱：${alist.configured ? (alist.ok ? `✅ 正常 (${alist.count} 项)` : `❌ ${alist.error}`) : "未配置"}`,
+    `• 夸克分享直通：${getQuarkCookie(cfg) ? `✅ Cookie 已配置 (目录 ${getQuarkSaveFolderId(cfg) || "0"})` : "未配置"}`,
     `• TMDb 补全：${cfg.aria2RenameEnrich ? (cfg.tmdbApiKey ? `✅ 已开启 (${cfg.aria2RenameLanguage || "zh-CN"})` : "⚠️ 已开启但未填 tmdbApiKey") : "已关闭"}`,
   ];
   await telegramApi(cfg, "sendMessage", { chat_id: chatId, text: lines.join("\n") });
@@ -846,7 +858,7 @@ async function handleConfigCommand(cfg, chatId) {
     `• aria2 RPC：${cfg.aria2RpcUrl}（自动启动：${cfg.aria2AutoStart !== false ? "是" : "否"}）`,
     `• qBittorrent：${cfg.qbittorrentUrl}（用户：${cfg.qbittorrentUsername || "admin"}）`,
     `• AList 收件箱：${getAlistInboxUrl(cfg) || "未配置"}（轮询：${Number(cfg.alistPollIntervalSec) >= 30 ? `${cfg.alistPollIntervalSec}s` : "手动 /sync"} · 下载后删源：${cfg.alistDeleteAfterDownload ? "开" : "关"}）`,
-    `• 夸克并发线程：${cfg.aria2QuarkSplit || 8}`,
+    `• 夸克分享直通：Cookie ${getQuarkCookie(cfg) ? "已配置" : "未配置"} · 转存目录 ${getQuarkSaveFolderId(cfg) || "根目录(0)"} · 并发 ${cfg.aria2QuarkSplit || 8}`,
     `• 自动重命名：${cfg.aria2AutoRename !== false ? "开" : "关"}（风格：${cfg.aria2RenameStyle}，模板：${cfg.aria2RenameFormat || "默认"}）`,
     `• Title Case：${cfg.aria2RenameTitleCase ? "开" : "关"} · 伴随字幕：${cfg.aria2RenameSubtitle !== false ? "开" : "关"}`,
     `• TMDb 补全：${cfg.aria2RenameEnrich ? "开" : "关"}（语言：${cfg.aria2RenameLanguage || "zh-CN"}，Key：${cfg.tmdbApiKey ? "已配置" : "未配置"}）`,
