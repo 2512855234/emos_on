@@ -1,12 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isAlistShareUrl, isQbittorrentLink, normalizeAlistHeaders, normalizeDirectLinks } from "../server/alist.mjs";
+import { expandOpenListPath, isAlistShareUrl, isQbittorrentLink, normalizeAlistHeaders, normalizeDirectLinks } from "../server/alist.mjs";
 import { createLoginSession, renderCallbackPage, startCallbackServer, stopCallbackServer } from "../server/callback.mjs";
 import { buildAria2DownloadOptions, findDownloadedVideoPaths } from "../server/downloader.mjs";
 import { enrichMediaMetadata } from "../server/enrich.mjs";
+import { createIdentifier } from "../server/identify.mjs";
 import { isQuarkShareUrl, parseQuarkShareUrl, preprocessDownloadInput } from "../server/quark.mjs";
-import { getUploadQueuePublic } from "../server/upload-queue.mjs";
+import { suggestMediaRename } from "../server/rename.mjs";
+import { createUploadQueueManager, getUploadQueuePublic } from "../server/upload-queue.mjs";
 import { notifyUploadQueueEvent } from "../server/telegram.mjs";
 
 let failed = 0;
@@ -147,6 +149,158 @@ check("普通直链保持 16 并发", normalOpts.split, "16");
 // 7. 自动上传队列与 Telegram 模块导出检查
 check("getUploadQueuePublic 返回标准状态结构", typeof getUploadQueuePublic()?.counts?.uploading, "number");
 check("notifyUploadQueueEvent 可调用", typeof notifyUploadQueueEvent, "function");
+
+// 8. OpenList 多集目录自然数字排序（防止 10.mp4 排在 2.mp4 之前）
+const origFetchSort = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const u = new URL(String(url));
+  if (u.pathname === "/api/fs/list") {
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          code: 200,
+          data: {
+            total: 3,
+            content: [
+              { name: "10.mp4", is_dir: false, size: 100 },
+              { name: "2.mp4", is_dir: false, size: 100 },
+              { name: "1.mp4", is_dir: false, size: 100 },
+            ],
+          },
+        }),
+    };
+  }
+  throw new Error("unexpected fetch " + url);
+};
+try {
+  const sorted = await expandOpenListPath("http://openlist.local", "/收件箱/中央情报局 S02", { token: "tok" });
+  check("OpenList 多集展开按自然数字升序", sorted.map((f) => f.name).join(","), "1.mp4,2.mp4,10.mp4");
+} finally {
+  globalThis.fetch = origFetchSort;
+}
+
+// 9. 多集自动上传队列全流程状态机测试（隔离临时目录，不污染真实队列文件）
+const qTmpDir = mkdtempSync(join(tmpdir(), "emos-queue-check-"));
+try {
+  const qFile = join(qTmpDir, "upload-queue.json");
+  const dlDir = join(qTmpDir, "downloads");
+  let authBroken = false;
+  const uploadedTargets = [];
+  const events = [];
+
+  const mockEmosQueue = async (_cfg, path) => {
+    if (authBroken) {
+      const err = new Error("HTTP 401");
+      err.authFailed = true;
+      throw err;
+    }
+    const u = new URL(path, "https://api.emos.best");
+    if (u.pathname === "/api/video/list" && u.searchParams.get("title") === "中央情报局") {
+      return {
+        items: [{ video_id: 90200, video_type: "tv", video_title: "中央情报局", video_date_air: "2024-11-29" }],
+      };
+    }
+    if (u.pathname === "/api/video/90200/episode") {
+      // 模拟 EMOS 仅收录 S02E01..E09，缺第 10 集，验证缺集进入 needs_manual 且不阻塞其余 9 集
+      return Array.from({ length: 9 }, (_, i) => ({
+        item_id: `ve-${70001 + i}`,
+        season_number: 2,
+        episode_number: i + 1,
+      }));
+    }
+    return { items: [] };
+  };
+
+  const qm = createUploadQueueManager({
+    queueFile: qFile,
+    legacyFile: "",
+    loadConfigFn: () => ({ aria2DeleteAfterUpload: true, uploadStorage: "zn_r2_upload" }),
+    resolveFileFn: (_cfg, rel) => ({ rootDir: dlDir, fullPath: join(dlDir, rel) }),
+    identifierInstance: createIdentifier(mockEmosQueue),
+    uploadFileFn: async (_cfg, opts) => {
+      opts.onProgress?.(50);
+      opts.onProgress?.(100);
+      uploadedTargets.push(`${opts.itemType}-${opts.itemId}`);
+    },
+    selfTestFn: async () => ({ ok: !authBroken, host: "https://api.emos.best", message: authBroken ? "401" : "连通正常" }),
+  });
+  qm.setUploadQueueNotifier((ev) => events.push(ev));
+
+  // 模拟夸克 10 集分享「中央情报局 S02/01.mp4..10.mp4」重命名后入队
+  for (let ep = 1; ep <= 10; ep++) {
+    const num = String(ep).padStart(2, "0");
+    const sourcePath = `/夸克/收件箱/中央情报局 S02/${num}.mp4`;
+    const renamed = suggestMediaRename(join(dlDir, `${num}.mp4`), dlDir, sourcePath, "compact", {
+      extraHints: ["中央情报局 S02"],
+    }).suggestedName;
+    qm.addUploadQueueItem(renamed, renamed, {
+      sourcePath,
+      originalName: `${num}.mp4`,
+      quarkTitle: "中央情报局 S02",
+    });
+  }
+
+  // 先模拟 401 认证失效：队列应立刻暂停为 auth_required，且所有 10 集安全保留在 pending_identify
+  authBroken = true;
+  await qm.runUploadQueue();
+  const pausedState = qm.getUploadQueuePublic();
+  check("多集上传队列遇 401 暂停为 auth_required", pausedState.status, "auth_required");
+  check("认证暂停时全部 10 集保留在 pending_identify 不误标失败", pausedState.counts.pending_identify, 10);
+
+  // 恢复 Token 并自动续跑（resumeUploadQueueAfterAuth 内部异步启动 runUploadQueue）
+  authBroken = false;
+  const resumeRes = await qm.resumeUploadQueueAfterAuth();
+  check("重新认证后 resumeUploadQueueAfterAuth 返回 ok", resumeRes.ok, true);
+  for (let i = 0; i < 50 && qm.getUploadQueuePublic().status === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+
+  const finalState = qm.getUploadQueuePublic();
+  check("多集队列续跑完成：9 集上传成功", finalState.counts.done, 9);
+  check("多集队列缺集 E10 标记 needs_manual 且不阻塞前 9 集", finalState.counts.needs_manual, 1);
+  check("多集队列严格按 S02E01..E09 顺序串行上传", uploadedTargets.join(","), "ve-70001,ve-70002,ve-70003,ve-70004,ve-70005,ve-70006,ve-70007,ve-70008,ve-70009");
+  check("多集队列持久化落盘存在", existsSync(qFile), true);
+  const batchEv = events.find((e) => e.type === "batch_done");
+  check("批次完成通知统计准确（成功 9 / 人工 1 / 失败 0）", `${batchEv?.batch?.success}:${batchEv?.batch?.manual}:${batchEv?.batch?.failed}`, "9:1:0");
+
+  // 验证重启恢复：落盘中若有 uploading 状态项，恢复后自动退回 identified 并上传完成
+  writeFileSync(
+    qFile,
+    JSON.stringify({
+      status: "running",
+      items: [
+        {
+          id: "recover-1",
+          relativePath: "中央情报局-s02e01.mp4",
+          name: "中央情报局-s02e01.mp4",
+          stage: "uploading",
+          target: { itemType: "ve", itemId: 70001, label: "中央情报局 S02E01", confidence: "high" },
+          error: "",
+        },
+      ],
+    })
+  );
+  const recoveredUploads = [];
+  const qmRecover = createUploadQueueManager({
+    queueFile: qFile,
+    legacyFile: "",
+    loadConfigFn: () => ({ aria2DeleteAfterUpload: true }),
+    resolveFileFn: (_cfg, rel) => ({ rootDir: dlDir, fullPath: join(dlDir, rel) }),
+    identifierInstance: createIdentifier(mockEmosQueue),
+    uploadFileFn: async (_cfg, opts) => {
+      recoveredUploads.push(`${opts.itemType}-${opts.itemId}`);
+    },
+  });
+  qmRecover.restoreUploadQueue();
+  for (let i = 0; i < 50 && qmRecover.getUploadQueuePublic().status === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  check("重启恢复将 uploading 退回 identified 并完成续传", `${qmRecover.getUploadQueuePublic().counts.done}:${recoveredUploads[0]}`, "1:ve-70001");
+} finally {
+  rmSync(qTmpDir, { recursive: true, force: true });
+}
 
 console.log(failed ? `\n${failed} 个用例失败` : "\n全部通过");
 if (failed) process.exitCode = 1;

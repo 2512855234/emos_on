@@ -1,6 +1,7 @@
 // 上传目标识别：纯函数独立导出，供 scripts/check-identify.mjs 断言。
 import { enrichMediaMetadata } from "./enrich.mjs";
 import {
+  extractBareEpisodeNumber,
   extractMediaYear,
   extractMovieTitleFromStem,
   extractSeriesTitleFromStem,
@@ -9,31 +10,16 @@ import {
   hasCjkText,
   isGenericContextDir,
   isTechOnlyTitle,
-  parseChineseNumber,
+  parseExplicitSeasonEpisode,
   sanitizeMediaStem,
 } from "./rename.mjs";
 
 const EPISODE_CACHE_TTL_MS = 10 * 60 * 1000;
 const EPISODE_CACHE_MAX = 200;
-const CN_NUM = "[零〇一二两三四五六七八九十\\d]{1,4}";
+const SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
+const SEARCH_CACHE_MAX = 200;
 
 const DIRECT_TARGET_RE = /(?<![A-Za-z0-9])(vl|ve|vp)[-_ ]?(\d+)(?![A-Za-z0-9])/i;
-const SEASON_EPISODE_PATTERNS = [
-  /(?<![A-Za-z0-9])S0*(\d{1,2})[\s._-]*E(?:P)?0*(\d{1,4})(?![A-Za-z0-9])/i,
-  /(?<![A-Za-z0-9])0*(\d{1,2})x0*(\d{1,4})(?![A-Za-z0-9])/i,
-  /(?<![A-Za-z0-9])Season[\s._-]*0*(\d{1,2})[\s._-]*(?:Episode|Ep|E)[\s._-]*0*(\d{1,4})(?![A-Za-z0-9])/i,
-  new RegExp(`第\\s*(${CN_NUM})\\s*[季部]\\s*第?\\s*0*(\\d{1,4})\\s*[集话話]`),
-];
-const SEASON_ONLY_PATTERNS = [
-  /(?<![A-Za-z0-9])S0*(\d{1,2})(?![A-Za-z0-9])/i,
-  /(?<![A-Za-z0-9])Season[\s._-]*0*(\d{1,2})(?![A-Za-z0-9])/i,
-  new RegExp(`第\\s*(${CN_NUM})\\s*[季部]`),
-];
-const EPISODE_ONLY_PATTERNS = [
-  /(?<![A-Za-z0-9])(?:Episode|Ep)[\s._-]*0*(\d{1,4})(?![A-Za-z0-9])/i,
-  /(?<![A-Za-z0-9])E0*(\d{1,4})(?![A-Za-z0-9])/i,
-  /第?\s*0*(\d{1,4})\s*[集话話]/,
-];
 
 export function parsePlainId(value) {
   if (value == null) return null;
@@ -67,43 +53,6 @@ function splitHintPath(rawHint = "") {
   return { dirs, fileBase };
 }
 
-function extractExplicitSeasonEpisode(text) {
-  const source = String(text || "");
-  for (const pattern of SEASON_EPISODE_PATTERNS) {
-    const match = source.match(pattern);
-    if (match) {
-      const season = parseChineseNumber(match[1]);
-      const episode = Number(match[2]);
-      if (Number.isFinite(season) && Number.isFinite(episode)) {
-        return { season, episode };
-      }
-    }
-  }
-  let season = null;
-  for (const pattern of SEASON_ONLY_PATTERNS) {
-    const m = source.match(pattern);
-    if (m) {
-      const s = parseChineseNumber(m[1]);
-      if (Number.isFinite(s)) {
-        season = s;
-        break;
-      }
-    }
-  }
-  let episode = null;
-  for (const pattern of EPISODE_ONLY_PATTERNS) {
-    const m = source.match(pattern);
-    if (m) {
-      const e = Number(m[1]);
-      if (Number.isFinite(e) && !(season == null && e >= 1900 && e <= 2099)) {
-        episode = e;
-        break;
-      }
-    }
-  }
-  return { season, episode };
-}
-
 export function parseUploadFileName(fileName, context = {}) {
   const normalizedPath = String(fileName || "").replace(/\\/g, "/");
   const parts = normalizedPath.split("/").filter(Boolean);
@@ -128,23 +77,47 @@ export function parseUploadFileName(fileName, context = {}) {
     allDirs.map(extractTmdbId).find(Boolean) ||
     null;
 
-  // 3. 季集解析：先从文件名提取，再补齐父目录/来源路径中的季号
-  const fromBase = extractExplicitSeasonEpisode(base);
-  const fromOrig = origBase && origBase !== base ? extractExplicitSeasonEpisode(origBase) : { season: null, episode: null };
-  let season = fromBase.season ?? fromOrig.season;
-  let episode = fromBase.episode ?? fromOrig.episode;
+  // 3. 季集解析：优先文件自身（含 origBase 与 sourceHint 原始文件名），再从父目录补齐季号，最后再检查纯数字/去重文件名与父目录单集号
+  const fromBase = parseExplicitSeasonEpisode(base);
+  const fromOrig = origBase && origBase !== base ? parseExplicitSeasonEpisode(origBase) : { season: null, episode: null };
+  const fromSourceFile =
+    sourceHint.fileBase && sourceHint.fileBase !== base && sourceHint.fileBase !== origBase
+      ? parseExplicitSeasonEpisode(sourceHint.fileBase)
+      : { season: null, episode: null };
+  let season = fromBase.season ?? fromOrig.season ?? fromSourceFile.season;
+  let episode = fromBase.episode ?? fromOrig.episode ?? fromSourceFile.episode;
+  let episodeFromBare = false;
 
-  if (season == null || episode == null) {
+  if (season == null) {
     for (const dir of allDirs) {
-      const fromDir = extractExplicitSeasonEpisode(dir);
-      if (season == null && fromDir.season != null) season = fromDir.season;
-      if (episode == null && fromDir.episode != null) episode = fromDir.episode;
-      if (season != null && episode != null) break;
+      const fromDir = parseExplicitSeasonEpisode(dir);
+      if (fromDir.season != null) {
+        season = fromDir.season;
+        break;
+      }
     }
   }
-  if (episode == null && /^\d{1,4}$/.test(base)) {
-    const epNum = Number(base);
-    if (season != null || (epNum > 0 && epNum < 1900)) episode = epNum;
+
+  if (episode == null) {
+    const bareEp = extractBareEpisodeNumber(base, {
+      hasSeason: season != null,
+      sourceFileStem: sourceHint.fileBase || origBase,
+    });
+    if (bareEp != null) {
+      episode = bareEp;
+      episodeFromBare = true;
+    }
+  }
+
+  if (episode == null) {
+    for (const dir of allDirs) {
+      const fromDir = parseExplicitSeasonEpisode(dir);
+      if (fromDir.episode != null) {
+        episode = fromDir.episode;
+        if (season == null && fromDir.season != null) season = fromDir.season;
+        break;
+      }
+    }
   }
 
   const isEpisode = episode != null;
@@ -195,12 +168,19 @@ export function parseUploadFileName(fileName, context = {}) {
     }
   };
 
-  // 文件名本身最优先，其次本地父目录与来源目录（跳过网盘根/季目录等通用目录名）
-  collectFromText(base, { isStem: true });
+  // 文件名本身最优先（纯数字/前导集号文件名不取片名），其次本地父目录与来源目录（跳过网盘根/季目录等通用目录名）
+  if (!episodeFromBare) collectFromText(base, { isStem: true });
   for (const dir of localDirs) collectFromText(dir, { skipGeneric: true });
   for (const dir of sourceHint.dirs) collectFromText(dir, { skipGeneric: true });
-  if (origBase && origBase !== base) collectFromText(origBase, { isStem: true });
-  if (sourceHint.fileBase && sourceHint.fileBase !== base && sourceHint.fileBase !== origBase) {
+  if (origBase && origBase !== base && extractBareEpisodeNumber(origBase, { hasSeason: season != null }) == null) {
+    collectFromText(origBase, { isStem: true });
+  }
+  if (
+    sourceHint.fileBase &&
+    sourceHint.fileBase !== base &&
+    sourceHint.fileBase !== origBase &&
+    extractBareEpisodeNumber(sourceHint.fileBase, { hasSeason: season != null }) == null
+  ) {
     collectFromText(sourceHint.fileBase, { isStem: true });
   }
   if (quarkTitle) collectFromText(quarkTitle, { skipGeneric: true });
@@ -435,6 +415,7 @@ function formatEpisodeTag(parsed) {
 
 export function createIdentifier(emosJson) {
   const episodeCache = new Map();
+  const searchCache = new Map();
 
   function setEpisodeCache(id, episodes) {
     if (episodeCache.size >= EPISODE_CACHE_MAX) {
@@ -444,7 +425,31 @@ export function createIdentifier(emosJson) {
     episodeCache.set(id, { at: Date.now(), episodes });
   }
 
+  function getSearchCache(key) {
+    const entry = searchCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.at > SEARCH_CACHE_TTL_MS) {
+      searchCache.delete(key);
+      return null;
+    }
+    return entry.items;
+  }
+
+  function setSearchCache(key, items) {
+    if (!Array.isArray(items) || !items.length) return;
+    if (searchCache.size >= SEARCH_CACHE_MAX) {
+      const oldest = searchCache.keys().next().value;
+      if (oldest !== undefined) searchCache.delete(oldest);
+    }
+    searchCache.set(key, { at: Date.now(), items });
+  }
+
   async function searchVideos(cfg, query, type = "", pageSize = 20) {
+    const baseKey = String(cfg?.apiBaseUrl || cfg?.uploadApiBaseUrl || "");
+    const cacheKey = `q:${baseKey}:${type}:${pageSize}:${String(query || "").trim().toLowerCase()}`;
+    const cached = getSearchCache(cacheKey);
+    if (cached) return cached;
+
     const params = new URLSearchParams({ title: query, page: "1", page_size: String(pageSize), with_media: "" });
     if (type) params.set("type", type);
     let listError = null;
@@ -456,13 +461,18 @@ export function createIdentifier(emosJson) {
       if (e?.authFailed) throw e;
       listError = e;
     }
-    if (listItems.length) return listItems;
+    if (listItems.length) {
+      setSearchCache(cacheKey, listItems);
+      return listItems;
+    }
 
     const fallbackParams = new URLSearchParams({ title: query, page: "1", page_size: String(pageSize), with_genre: "1" });
     if (type) fallbackParams.set("type", type);
     try {
       const fallback = await emosJson(cfg, "/api/video/search?" + fallbackParams.toString());
-      return Array.isArray(fallback?.items) ? fallback.items : Array.isArray(fallback) ? fallback : [];
+      const items = Array.isArray(fallback?.items) ? fallback.items : Array.isArray(fallback) ? fallback : [];
+      if (items.length) setSearchCache(cacheKey, items);
+      return items;
     } catch (e) {
       if (e?.authFailed || listError?.authFailed) e.authFailed = true;
       throw e;
@@ -472,12 +482,19 @@ export function createIdentifier(emosJson) {
   async function searchVideosByTmdbId(cfg, tmdbId, type = "") {
     const id = parsePlainId(tmdbId);
     if (!id) return [];
+    const baseKey = String(cfg?.apiBaseUrl || cfg?.uploadApiBaseUrl || "");
+    const cacheKey = `tmdb:${baseKey}:${type}:${id}`;
+    const cached = getSearchCache(cacheKey);
+    if (cached) return cached;
+
     const params = new URLSearchParams({ tmdb_id: String(id), page: "1", page_size: "10", with_media: "" });
     if (type) params.set("type", type);
     try {
       const list = await emosJson(cfg, "/api/video/list?" + params.toString());
       const items = Array.isArray(list?.items) ? list.items : Array.isArray(list) ? list : [];
-      return items.filter((v) => Number(v?.tmdb_id) === id && (!type || !v.video_type || v.video_type === type));
+      const matched = items.filter((v) => Number(v?.tmdb_id) === id && (!type || !v.video_type || v.video_type === type));
+      if (matched.length) setSearchCache(cacheKey, matched);
+      return matched;
     } catch (e) {
       if (e?.authFailed) throw e;
       return [];

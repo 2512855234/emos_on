@@ -25,6 +25,26 @@ const cases = [
     context: { sourcePath: "/夸克/鹰眼 Hawkeye (2021)/2021.S01E03.Echoes.1080p.V3.mp4" },
     expect: { season: 1, episode: 3, year: 2021, searchTitle: "鹰眼" },
   },
+  {
+    file: "01.mp4",
+    context: { sourcePath: "/夸克/收件箱/中央情报局 S02/01.mp4", originalName: "01.mp4", quarkTitle: "中央情报局 S02" },
+    expect: { season: 2, episode: 1, searchTitle: "中央情报局" },
+  },
+  {
+    file: "01.mp4",
+    context: { sourcePath: "/夸克/收件箱/中央情报局 S02 全10集/01.mp4", quarkTitle: "中央情报局 S02 全10集" },
+    expect: { season: 2, episode: 1, searchTitle: "中央情报局" },
+  },
+  {
+    file: "01 (2).mp4",
+    context: { sourcePath: "/夸克/收件箱/中央情报局/S02/01.mp4", originalName: "01 (2).mp4" },
+    expect: { season: 2, episode: 1, searchTitle: "中央情报局" },
+  },
+  {
+    file: "01 - 序幕.mp4",
+    context: { sourcePath: "/夸克/收件箱/中央情报局 S02/01 - 序幕.mp4" },
+    expect: { season: 2, episode: 1, searchTitle: "中央情报局" },
+  },
 ];
 
 let failed = 0;
@@ -206,6 +226,58 @@ try {
 
 const noCjkFail = await id.identifyFileDetailed({}, "Possible.Love.2026.1080p.mkv");
 check("未命中时返回具体诊断原因（含英文索引提示）", noCjkFail.target === null && noCjkFail.reason.includes("Possible Love"), true);
+
+// ---------- 多集连续识别 + 搜索/剧集缓存命中测试（模拟夸克 10 集分享「中央情报局 S02」） ----------
+let ciaSearchCalls = 0;
+let ciaEpisodeCalls = 0;
+const ciaMockEmos = async (_cfg, path) => {
+  const url = new URL(path, "https://api.emos.best");
+  if (url.pathname === "/api/video/list") {
+    ciaSearchCalls++;
+    if (url.searchParams.get("title") === "中央情报局" && url.searchParams.get("type") === "tv") {
+      return {
+        items: [
+          {
+            video_id: 90200,
+            video_type: "tv",
+            video_title: "中央情报局",
+            video_origin_title: "The Agency",
+            video_date_air: "2024-11-29",
+            tmdb_id: 250001,
+          },
+        ],
+      };
+    }
+    return { items: [] };
+  }
+  if (url.pathname === "/api/video/90200/episode") {
+    ciaEpisodeCalls++;
+    return Array.from({ length: 10 }, (_, idx) => ({
+      item_id: `ve-${60001 + idx}`,
+      season_number: 2,
+      episode_number: idx + 1,
+    }));
+  }
+  return { items: [] };
+};
+const ciaId = createIdentifier(ciaMockEmos);
+const ciaMatched = [];
+for (let ep = 1; ep <= 10; ep++) {
+  const num = String(ep).padStart(2, "0");
+  const res = await ciaId.identifyFileDetailed({}, `中央情报局-s02e${num}.mp4`, {
+    sourcePath: `/夸克/收件箱/中央情报局 S02/${num}.mp4`,
+    originalName: `${num}.mp4`,
+    quarkTitle: "中央情报局 S02",
+  });
+  ciaMatched.push(res.target ? `${res.target.itemType}-${res.target.itemId}` : null);
+}
+check(
+  "端到端：10 集「中央情报局 S02」全部准确匹配 ve-60001..ve-60010",
+  ciaMatched.every((v, idx) => v === `ve-${60001 + idx}`),
+  true
+);
+check("多集连续识别命中搜索缓存（10 集仅搜索 EMOS 1 次）", ciaSearchCalls, 1);
+check("多集连续识别命中单集列表缓存（10 集仅拉取剧集列表 1 次）", ciaEpisodeCalls, 1);
 
 console.log(failed ? `\n${failed} 个失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

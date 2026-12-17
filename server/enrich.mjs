@@ -201,7 +201,7 @@ export async function enrichMediaMetadata(cfg, parsed = {}) {
     const episode = Number(parsed.episode);
     const year = Number(parsed.year) || null;
     const hasEpisode = parsed.episode != null && Number.isFinite(episode) && episode > 0;
-    const effectiveSeason = Number.isFinite(season) && season > 0 ? season : 1;
+    const effectiveSeason = parsed.season != null && Number.isFinite(season) && season >= 0 ? season : 1;
 
     for (const query of queries.slice(0, 3)) {
       const res = hasEpisode

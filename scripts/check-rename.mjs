@@ -1,6 +1,7 @@
 import {
   DEFAULT_REPLACEMENTS,
   RENAME_FULL_TEMPLATE,
+  analyzeMediaFile,
   extractTitleCandidates,
   formatMediaName,
   strTitleCase,
@@ -208,6 +209,74 @@ check("网盘根目录「夸克」不会被误当成剧名", genericRootGuard.ch
 
 check("双语拆解保留合法中英混排片名 F1：狂飙飞车", extractTitleCandidates("F1：狂飙飞车").primary, "F1：狂飙飞车");
 check("双语拆解保留续集数字 流浪地球2 The Wandering Earth II", extractTitleCandidates("流浪地球2 The Wandering Earth II").cjk, "流浪地球2");
+
+// ---------- 多集夸克分享目录与季集边界回归 ----------
+const ciaS02Ep1 = suggestMediaRename(
+  "/downloads/01.mp4",
+  ROOT,
+  "/夸克/收件箱/中央情报局 S02/01.mp4",
+  "compact",
+  { extraHints: ["中央情报局 S02"] }
+);
+check("夸克目录「中央情报局 S02」+ 01.mp4 剥离季号不重复", ciaS02Ep1.suggestedName, "中央情报局-s02e01.mp4");
+
+const ciaS02Analysis = analyzeMediaFile(
+  "/downloads/01.mp4",
+  ROOT,
+  "/夸克/收件箱/中央情报局 S02/01.mp4",
+  { extraHints: ["中央情报局 S02"] }
+);
+check("夸克目录「中央情报局 S02」提取干净 searchTitle", ciaS02Analysis.searchTitle, "中央情报局");
+
+const ciaNoSpace = suggestMediaRename("/downloads/10.mp4", ROOT, "/夸克/收件箱/中央情报局S02/10.mp4", "compact");
+check("无空格季号目录「中央情报局S02」+ 10.mp4", ciaNoSpace.suggestedName, "中央情报局-s02e10.mp4");
+
+const eOnlyInheritSeason = suggestMediaRename("/downloads/E05.mp4", ROOT, "/夸克/中央情报局 S02/E05.mp4", "compact");
+check("裸 E05 文件正确继承父目录 S02 季号", eOnlyInheritSeason.suggestedName, "中央情报局-s02e05.mp4");
+
+const cnEpInheritSeason = suggestMediaRename("/downloads/第03集.mkv", ROOT, "/夸克/真相捕捉/第二季/第03集.mkv", "compact");
+check("中文第03集文件正确继承父目录第二季季号", cnEpInheritSeason.suggestedName, "真相捕捉-s02e03.mkv");
+
+const totalEpBadge = suggestMediaRename(
+  "/downloads/01.mp4",
+  ROOT,
+  "/夸克/收件箱/中央情报局 S02 全10集/01.mp4",
+  "compact",
+  { extraHints: ["中央情报局 S02 全10集"] }
+);
+check("目录含「全10集」不把 01.mp4 误判为第 10 集", totalEpBadge.suggestedName, "中央情报局-s02e01.mp4");
+
+const seasonRangeParent = suggestMediaRename(
+  "/downloads/01.mp4",
+  ROOT,
+  "/夸克/收件箱/怪奇物语 S01-S04/S02/01.mp4",
+  "compact"
+);
+check("多季区间父目录「S01-S04」剥离区间并取子目录 S02", seasonRangeParent.suggestedName, "怪奇物语-s02e01.mp4");
+
+const dedupMultiSeason = suggestMediaRename(
+  "/downloads/01 (2).mp4",
+  ROOT,
+  "/夸克/收件箱/中央情报局/S02/01.mp4",
+  "compact"
+);
+check("多季去重文件名 01 (2).mp4 仍正确识别为 S02E01", dedupMultiSeason.suggestedName, "中央情报局-s02e01.mp4");
+
+const leadingEpTitle = suggestMediaRename(
+  "/downloads/01 - 序幕.mp4",
+  ROOT,
+  "/夸克/收件箱/中央情报局 S02/01 - 序幕.mp4",
+  "compact"
+);
+check("季目录下前导集号「01 - 序幕.mp4」不把集标题当剧名", leadingEpTitle.suggestedName, "中央情报局-s02e01.mp4");
+
+const specialS00 = suggestMediaRename(
+  "/downloads/01.mkv",
+  ROOT,
+  "/夸克/真相捕捉/S00/01.mkv",
+  "compact"
+);
+check("特典季 S00 保留 s00 不误改为 s01", specialS00.suggestedName, "真相捕捉-s00e01.mkv");
 
 console.log(failed ? `\n${failed} 个用例失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

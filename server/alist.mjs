@@ -380,6 +380,9 @@ export async function expandOpenListPath(base, path, authOpts = {}, depth = 0, a
       });
     }
   }
+  if (depth === 0) {
+    acc.sort((a, b) => String(a.path || "").localeCompare(String(b.path || ""), undefined, { numeric: true }));
+  }
   return acc;
 }
 
@@ -413,6 +416,9 @@ async function expandAlistShare(parts, password, token, depth = 0, acc = []) {
         acc.push({ url: dl, name: item.name, size: Number(item.size) || 0, sourcePath });
       }
     }
+  }
+  if (depth === 0) {
+    acc.sort((a, b) => String(a.sourcePath || a.name || "").localeCompare(String(b.sourcePath || b.name || ""), undefined, { numeric: true }));
   }
   return acc;
 }

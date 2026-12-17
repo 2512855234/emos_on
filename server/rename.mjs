@@ -164,8 +164,21 @@ export function extractMediaYear(text) {
   return Number(delimited.at(-1)[1]);
 }
 
-export function parseMediaEpisode(text) {
-  const source = String(text || "");
+export function stripEpisodeCountBadges(text) {
+  return String(text || "")
+    .replace(/(?:\u5168|\u5171|\u603b|\u66f4\u65b0?[\u81f3\u5230]|\u66f4[\u81f3\u5230]|\u5b8c\u7ed3)\s*\u7b2c?\s*\d{1,4}\s*[\u96c6\u8bdd\u8a71]/g, " ")
+    .replace(/(?<![\u7b2c\d])\d{1,4}\s*[\u96c6\u8bdd\u8a71]\s*(?:\u5168|\u5b8c\u7ed3)/g, " ")
+    .replace(/\u5168\s*(?:\d+|[\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341]+)\s*[\u5b63\u90e8]|\u5168\u96c6/g, " ");
+}
+
+function stripSeasonRanges(text) {
+  return String(text || "")
+    .replace(/(?<![A-Za-z0-9])S0*\d{1,2}\s*[-~\uff5e\u81f3\u5230]\s*S?0*\d{1,2}(?![A-Za-z0-9])/ig, " ")
+    .replace(new RegExp(`\u7b2c\\s*${CN_NUM_CLASS}\\s*[-~\\uff5e\\u81f3\\u5230]\\s*\u7b2c?\\s*${CN_NUM_CLASS}\\s*[\u5b63\u90e8]`, "g"), " ");
+}
+
+export function parseExplicitSeasonEpisode(text) {
+  const source = stripEpisodeCountBadges(String(text || ""));
   for (const pattern of EPISODE_MARKER_PATTERNS) {
     const match = source.match(pattern);
     if (!match) continue;
@@ -173,13 +186,55 @@ export function parseMediaEpisode(text) {
     const episode = Number(match[2]);
     if (Number.isFinite(season) && Number.isFinite(episode)) return { season, episode };
   }
-  const seasonMatch = source.match(SEASON_ONLY_RE);
+  const withoutRanges = stripSeasonRanges(source);
+  const seasonMatch = withoutRanges.match(SEASON_ONLY_RE);
   const episodeMatch = source.match(EPISODE_ONLY_RE);
   const season = seasonMatch ? parseChineseNumber(seasonMatch[1] || seasonMatch[2] || seasonMatch[3]) : null;
-  const episode = episodeMatch ? Number(episodeMatch[1] || episodeMatch[2] || episodeMatch[3]) : null;
-  if (!Number.isFinite(episode)) return null;
-  if (season == null && episode >= 1900 && episode <= 2099) return null;
-  return { season: Number.isFinite(season) ? season : 1, episode };
+  let episode = episodeMatch ? Number(episodeMatch[1] || episodeMatch[2] || episodeMatch[3]) : null;
+  if (episode != null && (!Number.isFinite(episode) || (season == null && episode >= 1900 && episode <= 2099))) {
+    episode = null;
+  }
+  return { season: Number.isFinite(season) ? season : null, episode };
+}
+
+export function extractBareEpisodeNumber(stem, { hasSeason = false, sourceFileStem = "" } = {}) {
+  const raw = String(stem || "").trim();
+  const srcRaw = String(sourceFileStem || "").trim();
+
+  if (/^\d{1,4}$/.test(raw)) {
+    const epNum = Number(raw);
+    if (hasSeason || (epNum > 0 && epNum < 1900)) return epNum;
+  }
+
+  // 多季/重名去重后缀（如 S01/01.mp4 与 S02/01.mp4 去重后产生的 "01 (2)"）
+  const dedup = raw.match(/^0*(\d{1,4})\s*\(\d{1,2}\)$/);
+  if (dedup) {
+    const epNum = Number(dedup[1]);
+    const srcMatches = /^\d{1,4}$/.test(srcRaw) && Number(srcRaw) === epNum;
+    if ((hasSeason || srcMatches) && epNum > 0 && epNum < 1900) return epNum;
+  }
+
+  // 目录已明确标季时，支持 "01 - 标题" / "01_标题" 等前导集号格式
+  if (hasSeason) {
+    const lead = raw.match(/^0*(\d{1,3})\s*[-_\s]+\S/);
+    if (lead) {
+      const epNum = Number(lead[1]);
+      if (epNum > 0 && epNum < 1000) return epNum;
+    }
+  }
+
+  if (srcRaw && srcRaw !== raw && /^\d{1,4}$/.test(srcRaw)) {
+    const epNum = Number(srcRaw);
+    if (hasSeason || (epNum > 0 && epNum < 1900)) return epNum;
+  }
+
+  return null;
+}
+
+export function parseMediaEpisode(text) {
+  const { season, episode } = parseExplicitSeasonEpisode(text);
+  if (episode == null) return null;
+  return { season: season != null ? season : 1, episode };
 }
 
 function stripMetadataParens(text) {
@@ -187,7 +242,8 @@ function stripMetadataParens(text) {
     const clean = String(inner || "").trim();
     if (!clean) return " ";
     if (/^(?:19|20)\d{2}$/.test(clean)) return " ";
-    if (/(?:19|20)\d{2}|4k|8k|2160p|1080p|720p|hdr|dovi|web|bluray|remux|\u4e2d\u5b57|\u53cc\u8bed|\u56fd\u8bed|\u7ca4\u8bed|\u5b8c\u7ed3|\u5168\d+\u96c6|\u97e9\u56fd|\u7f8e\u56fd|\u65e5\u672c|\u82f1\u56fd|\u4e2d\u56fd/i.test(clean)) {
+    if (/^(?:s0*\d{1,2}(?:\s*[-~～至到]\s*s?0*\d{1,2})?|season[\s._-]*\d+)$/i.test(clean)) return " ";
+    if (/(?:19|20)\d{2}|4k|8k|2160p|1080p|720p|hdr|dovi|web|bluray|remux|\u4e2d\u5b57|\u53cc\u8bed|\u56fd\u8bed|\u7ca4\u8bed|\u5b8c\u7ed3|(?:\u5168|\u5171|\u603b)\d+\u96c6|\u97e9\u56fd|\u7f8e\u56fd|\u65e5\u672c|\u82f1\u56fd|\u4e2d\u56fd/i.test(clean)) {
       return " ";
     }
     return full;
@@ -208,20 +264,22 @@ function stripTrailingReleaseYear(title) {
 }
 
 export function cleanMediaTitle(text) {
-  let s = String(text || "")
+  let s = stripEpisodeCountBadges(String(text || ""))
     .replace(/\{tmdb[-_:= ]?\d+\}|\[tmdb(?:id)?[-_:= ]?\d+\]|(?<![A-Za-z0-9])tmdbid[-_:= ]?\d+(?![A-Za-z0-9])/gi, " ")
     .replace(new RegExp(DIRECT_TARGET_RE.source, "gi"), " ")
     .replace(/^\[[^\]]+]\s*/, " ")
     .replace(/\u3010[^\u3011]*\u3011|\[[^\]]*]/g, " ");
   s = stripMetadataParens(s);
-  s = s
+  s = stripSeasonRanges(s)
     .replace(/(?<![A-Za-z0-9])S0*\d{1,2}[\s._-]*E(?:P)?0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
     .replace(/(?<![A-Za-z0-9])0*\d{1,2}x0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
     .replace(/(?<![A-Za-z0-9])Season[\s._-]*0*\d{1,2}(?:[\s._-]*(?:Episode|Ep|E)[\s._-]*0*\d{1,4})?(?![A-Za-z0-9])/ig, " ")
+    .replace(/(?<![A-Za-z0-9])S0*\d{1,2}(?![A-Za-z0-9])/ig, " ")
     .replace(/(?<![A-Za-z0-9])(?:Episode|Ep)[\s._-]*0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
     .replace(/(?<![A-Za-z0-9])E0*\d{1,4}(?![A-Za-z0-9])/ig, " ")
     .replace(new RegExp(`\u7b2c\\s*${CN_NUM_CLASS}\\s*[\u5b63\u90e8](?:\\s*\u7b2c?\\s*\\d{1,4}\\s*[\u96c6\u8bdd\u8a71])?`, "g"), " ")
     .replace(/\u7b2c?\s*0*\d{1,4}\s*[\u96c6\u8bdd\u8a71]/g, " ")
+    .replace(/[(（]\s*[)）]/g, " ")
     .replace(/(?:www\.|https?:\/\/|\u516c\u4f17\u53f7|\u5173\u6ce8|\u626b\u7801|\u52a0\u7fa4).*$/i, " ");
 
   const techIdx = s.search(TECH_CUT_RE);
@@ -549,9 +607,9 @@ export function subtitleCompanionMoves(oldName, newName, siblingNames) {
   return moves;
 }
 
-function extractSourceContextNames(sourceHint = "") {
+function extractSourceContext(sourceHint = "") {
   const hint = String(sourceHint || "").trim();
-  if (!hint) return [];
+  if (!hint) return { dirs: [], fileStem: "" };
   let hintPath = hint;
   try {
     hintPath = decodeURIComponent(new URL(hint).pathname || "");
@@ -562,8 +620,13 @@ function extractSourceContextNames(sourceHint = "") {
       hintPath = hint;
     }
   }
-  const sourceParts = hintPath.split(/[\\/]/).filter(Boolean);
-  return sourceParts.slice(0, -1).reverse();
+  const sourceParts = hintPath.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (!sourceParts.length) return { dirs: [], fileStem: "" };
+  const last = sourceParts.at(-1) || "";
+  const looksLikeFile = /\.[a-zA-Z0-9]{2,5}$/.test(last);
+  const dirs = (looksLikeFile ? sourceParts.slice(0, -1) : sourceParts).reverse();
+  const fileStem = looksLikeFile ? last.replace(/\.[^.]+$/, "") : "";
+  return { dirs, fileStem };
 }
 
 // 统一解析媒体文件的季集、年份、中英文片名候选、技术标签与上下文来源，供重命名与 TMDb 补全复用。
@@ -573,32 +636,63 @@ export function analyzeMediaFile(fullPath, rootDir, sourceHint = "", options = {
   const stem = extension ? oldName.slice(0, -extension.length) : oldName;
   const relPath = relative(rootDir, fullPath).replace(/\\/g, "/");
   const parentNames = dirname(relPath).split(/[\\/]/).filter((part) => part && part !== ".").reverse();
-  const sourceNames = extractSourceContextNames(sourceHint);
+  const sourceCtx = extractSourceContext(sourceHint);
   const extraHints = (Array.isArray(options.extraHints) ? options.extraHints : [options.extraHints])
     .map((v) => String(v || "").trim())
     .filter(Boolean);
 
-  const contextNames = [...parentNames, ...sourceNames, ...extraHints];
+  const contextNames = [...parentNames, ...sourceCtx.dirs, ...extraHints];
   const combined = [...contextNames, stem].join(" ");
 
-  let parsed = parseMediaEpisode(stem);
-  if (!parsed) {
-    // 若文件名本身没有完整季集（例如 01.mkv / E05.mp4 / 第03集.mkv 配合父目录 第二季 / S02）
-    parsed = parseMediaEpisode(combined);
-  }
-  if (!parsed && /^\d{1,4}$/.test(stem)) {
-    const epNum = Number(stem);
-    const seasonMatch = combined.match(SEASON_ONLY_RE);
-    if (seasonMatch || (epNum > 0 && epNum < 1900)) {
-      const season = seasonMatch ? parseChineseNumber(seasonMatch[1] || seasonMatch[2] || seasonMatch[3]) : 1;
-      parsed = { season: Number.isFinite(season) ? season : 1, episode: epNum };
+  const fromStem = parseExplicitSeasonEpisode(stem);
+  const fromSourceFile =
+    sourceCtx.fileStem && sourceCtx.fileStem !== stem
+      ? parseExplicitSeasonEpisode(sourceCtx.fileStem)
+      : { season: null, episode: null };
+  let season = fromStem.season ?? fromSourceFile.season;
+  let episode = fromStem.episode ?? fromSourceFile.episode;
+  let episodeFromBare = false;
+
+  if (season == null) {
+    for (const dir of contextNames) {
+      const fromDir = parseExplicitSeasonEpisode(dir);
+      if (fromDir.season != null) {
+        season = fromDir.season;
+        break;
+      }
     }
   }
+
+  if (episode == null) {
+    const bareEp = extractBareEpisodeNumber(stem, {
+      hasSeason: season != null,
+      sourceFileStem: sourceCtx.fileStem,
+    });
+    if (bareEp != null) {
+      episode = bareEp;
+      episodeFromBare = true;
+    }
+  }
+
+  if (episode == null) {
+    for (const dir of contextNames) {
+      const fromDir = parseExplicitSeasonEpisode(dir);
+      if (fromDir.episode != null) {
+        episode = fromDir.episode;
+        if (season == null && fromDir.season != null) season = fromDir.season;
+        break;
+      }
+    }
+  }
+
+  const parsed = episode != null ? { season: season != null ? season : 1, episode } : null;
 
   const isEpisode = Boolean(parsed);
   const preferChinese = !options.language || /^zh/i.test(String(options.language));
 
-  const rawStemTitle = isEpisode ? extractSeriesTitleFromStem(stem) : extractMovieTitleFromStem(stem);
+  const rawStemTitle = isEpisode
+    ? (episodeFromBare ? "" : extractSeriesTitleFromStem(stem))
+    : extractMovieTitleFromStem(stem);
   const stemInfo = extractTitleCandidates(rawStemTitle);
 
   const contextInfos = [];
@@ -735,8 +829,8 @@ export function suggestMediaRename(fullPath, rootDir, sourceHint = "", style = "
   const fields = {
     series: analysis.title,
     name: analysis.title,
-    season: analysis.season || 1,
-    episode: analysis.episode || "",
+    season: analysis.season ?? 1,
+    episode: analysis.episode ?? "",
     year: analysis.year ? String(analysis.year) : "",
     resolution,
     quality: techSuffix,
