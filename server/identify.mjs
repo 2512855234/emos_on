@@ -16,6 +16,7 @@ import {
 
 const EPISODE_CACHE_TTL_MS = 10 * 60 * 1000;
 const EPISODE_CACHE_MAX = 200;
+const EPISODE_MISS_REFRESH_COOLDOWN_MS = 15 * 1000;
 const SEARCH_CACHE_TTL_MS = 2 * 60 * 1000;
 const SEARCH_CACHE_MAX = 200;
 
@@ -413,7 +414,7 @@ function formatEpisodeTag(parsed) {
   return `${s}${e}` || "目标集";
 }
 
-export function createIdentifier(emosJson) {
+export function createIdentifier(emosJson, { episodeMissRefreshCooldownMs = EPISODE_MISS_REFRESH_COOLDOWN_MS } = {}) {
   const episodeCache = new Map();
   const searchCache = new Map();
 
@@ -522,8 +523,15 @@ export function createIdentifier(emosJson) {
   async function resolveMatchedVideo(cfg, video, parsed, confidence = "high") {
     if (!video) return { target: null, reason: "" };
     if (parsed.episode != null) {
-      const episodes = await fetchEpisodes(cfg, video.video_id);
-      const match = findEpisodeMatch(episodes, parsed);
+      const vid = parsePlainId(video.video_id);
+      const cachedBefore = vid ? episodeCache.get(vid) : null;
+      const fromCache = Boolean(cachedBefore && Date.now() - cachedBefore.at < EPISODE_CACHE_TTL_MS);
+      let episodes = await fetchEpisodes(cfg, video.video_id);
+      let match = findEpisodeMatch(episodes, parsed);
+      if (!match && fromCache && Date.now() - cachedBefore.at >= episodeMissRefreshCooldownMs) {
+        episodes = await fetchEpisodes(cfg, video.video_id, { forceRefresh: true });
+        match = findEpisodeMatch(episodes, parsed);
+      }
       if (!match) {
         return {
           target: null,

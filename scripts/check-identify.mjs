@@ -279,5 +279,30 @@ check(
 check("多集连续识别命中搜索缓存（10 集仅搜索 EMOS 1 次）", ciaSearchCalls, 1);
 check("多集连续识别命中单集列表缓存（10 集仅拉取剧集列表 1 次）", ciaEpisodeCalls, 1);
 
+// EMOS 后台刚补全最新剧集时，单集缓存未命中目标集可自动刷新一次
+let syncEpCalls = 0;
+const syncId = createIdentifier(
+  async (_cfg, path) => {
+    const url = new URL(path, "https://api.emos.best");
+    if (url.pathname === "/api/video/list") {
+      return { items: [{ video_id: 131016, video_type: "tv", video_title: "中央情报局", video_date_air: "2026-02-23" }] };
+    }
+    if (url.pathname === "/api/video/131016/episode") {
+      syncEpCalls++;
+      return syncEpCalls === 1
+        ? [{ item_id: "ve-3159551", season_number: 2, episode_number: 1 }]
+        : [
+            { item_id: "ve-3159551", season_number: 2, episode_number: 1 },
+            { item_id: "ve-3265794", season_number: 2, episode_number: 2 },
+          ];
+    }
+    return { items: [] };
+  },
+  { episodeMissRefreshCooldownMs: 0 }
+);
+const firstSync = await syncId.identifyFileDetailed({}, "中央情报局-s02e01.mp4");
+const secondSync = await syncId.identifyFileDetailed({}, "中央情报局-s02e02.mp4");
+check("单集缓存未命中新剧集时自动强制刷新并命中 S02E02", `${firstSync.target?.itemId}:${secondSync.target?.itemId}:${syncEpCalls}`, "3159551:3265794:2");
+
 console.log(failed ? `\n${failed} 个失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);
